@@ -39,7 +39,9 @@ async function showMenu(ctx: AppContext): Promise<void> {
     `Уведомления об изменениях: ${s.notify_edits ? "ВКЛ" : "ВЫКЛ"}`,
     `Уведомления об удалениях: ${s.notify_deletes ? "ВКЛ" : "ВЫКЛ"}`,
     `Чат заявок: ${s.leads_chat_id || "не задан"}`
-  ].join("\n");
+  ];
+  if (isRoot(ctx)) text.push("", "Управление доступом:", "/invite TELEGRAM_ID — пригласить", "/users — список приглашённых", "/revoke TELEGRAM_ID — закрыть доступ");
+  const body = text.join("\n");
   if (ctx.callbackQuery) await ctx.editMessageText(text, { reply_markup: menu() });
   else await ctx.reply(text, { reply_markup: menu() });
 }
