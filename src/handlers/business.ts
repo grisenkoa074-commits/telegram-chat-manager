@@ -79,14 +79,14 @@ export function registerBusinessHandlers(bot: Bot): void {
   bot.on("business_connection", async rawCtx => {
     const ctx = rawCtx as AppContext;
     const c = ctx.update.business_connection;
-    if (!await isAuthorizedUser(ctx.env, c.user.id)) {
-      await notifyOwner(ctx, c.user_chat_id, `Доступ к Chat Manager не выдан. Попроси владельца пригласить тебя командой /invite ${c.user.id}.`);
-      return;
-    }
     await saveConnection(ctx.env, {
       id: c.id, ownerId: c.user.id, userChatId: c.user_chat_id,
       enabled: c.is_enabled, rights: c.rights
     });
+    if (!await isAuthorizedUser(ctx.env, c.user.id)) {
+      await notifyOwner(ctx, c.user_chat_id, `Доступ к Chat Manager пока не выдан. Попроси владельца пригласить тебя командой /invite ${c.user.id}. После приглашения повторно подключать Business не потребуется.`);
+      return;
+    }
     const status = c.is_enabled ? "подключён" : "отключён";
     await notifyOwner(ctx, c.user_chat_id, `Telegram Business ${status}.\nConnection ID: ${c.id}`);
   });
