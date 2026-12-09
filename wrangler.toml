@@ -12,4 +12,4 @@ PUBLIC_URL = "https://telegram-chat-manager.YOUR_SUBDOMAIN.workers.dev"
 [[d1_databases]]
 binding = "DB"
 database_name = "telegram-chat-manager"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "bde364fa-1da0-4d9a-99a5-efe2beb9f8e0"
