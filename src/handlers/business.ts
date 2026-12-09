@@ -29,7 +29,7 @@ async function forwardLead(ctx: AppContext, ownerId: number, connectionId: strin
   const settings = await getSettings(ctx.env, ownerId);
   const target = settings.leads_chat_id || (String(ownerId) === ctx.env.ADMIN_ID ? ctx.env.LEADS_CHAT_ID : undefined);
   if (!target) {
-    await notifyOwner(ctx, Number(ctx.env.ADMIN_ID), "Лид обнаружен, но LEADS_CHAT_ID не настроен. Заполни его в /settings.");
+    await notifyOwner(ctx, ownerId, "Лид обнаружен, но чат заявок не настроен. Заполни его в /settings.");
     return;
   }
   await saveLead(ctx.env, connectionId, chatId, name, username, summary);
