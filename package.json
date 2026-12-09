@@ -7,8 +7,8 @@
     "dev": "wrangler dev",
     "typecheck": "tsc --noEmit",
     "deploy": "npm run typecheck && wrangler deploy",
-    "db:local": "wrangler d1 execute DB --local --file=./schema.sql",
-    "db:remote": "wrangler d1 execute DB --remote --file=./schema.sql",
+    "db:local": "wrangler d1 execute telegram-chat-manager --local --file=./schema.sql",
+    "db:remote": "wrangler d1 execute telegram-chat-manager --remote --file=./schema.sql",
     "webhook": "wrangler secret put WEBHOOK_SECRET",
     "db:migrate:multiuser": "wrangler d1 execute telegram-chat-manager --remote --file=./migrations/0002_multi_user.sql"
   },
