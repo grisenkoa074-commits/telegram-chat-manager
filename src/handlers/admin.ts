@@ -41,7 +41,8 @@ async function showMenu(ctx: AppContext): Promise<void> {
     `Чат заявок: ${s.leads_chat_id || "не задан"}`
   ];
   if (isRoot(ctx)) text.push("", "Управление доступом:", "/invite TELEGRAM_ID — пригласить", "/users — список приглашённых", "/revoke TELEGRAM_ID — закрыть доступ");
-  const body = text.join("\n");
+  const body = text.join("
+");
   if (ctx.callbackQuery) await ctx.editMessageText(body, { reply_markup: menu() });
   else await ctx.reply(body, { reply_markup: menu() });
 }
@@ -51,7 +52,8 @@ export function registerAdminHandlers(bot: Bot): void {
     const ctx = rawCtx as AppContext;
     if (ctx.chat?.type !== "private" || !ctx.from) return;
     if (!await canUseBot(ctx)) {
-      await ctx.reply(`Доступ закрыт. Твой Telegram ID: ${ctx.from.id}\nПопроси владельца сервиса пригласить тебя командой /invite ${ctx.from.id}.`);
+      await ctx.reply(`Доступ закрыт. Твой Telegram ID: ${ctx.from.id}
+Попроси владельца сервиса пригласить тебя командой /invite ${ctx.from.id}.`);
       return;
     }
     await setAdminState(ctx.env, ctx.from.id, null);
@@ -80,7 +82,9 @@ export function registerAdminHandlers(bot: Bot): void {
     if (!isRoot(ctx)) return;
     const users = await listAuthorizedUsers(ctx.env);
     await ctx.reply(users.length
-      ? "👥 Активные приглашения:\n" + users.map(u => `• ${u.telegram_user_id} (пригласил ${u.invited_by})`).join("\n")
+      ? "👥 Активные приглашения:
+" + users.map(u => `• ${u.telegram_user_id} (пригласил ${u.invited_by})`).join("
+")
       : "Пока нет приглашённых пользователей.");
   });
 
@@ -104,7 +108,8 @@ export function registerAdminHandlers(bot: Bot): void {
   bot.callbackQuery(/^.+$/, async rawCtx => {
     const ctx = rawCtx as AppContext;
     if (!await canUseBot(ctx)) { await ctx.answerCallbackQuery({ text: "Нет доступа" }); return; }
-    if (!ctx.callbackQuery) return;\n    const data = ctx.callbackQuery.data ?? "";
+    if (!ctx.callbackQuery) return;
+    const data = ctx.callbackQuery.data ?? "";
     await ctx.answerCallbackQuery();
     const ownerId = ctx.from!.id;
     if (data === "menu") { await showMenu(ctx); return; }
@@ -128,7 +133,8 @@ export function registerAdminHandlers(bot: Bot): void {
     }
     if (data === "templates:list") {
       const templates = await listTemplates(ctx.env, ownerId);
-      await ctx.reply(templates.length ? templates.map(t => `${t.command} — ${t.text.slice(0,100)}`).join("\n") : "Шаблонов пока нет.");
+      await ctx.reply(templates.length ? templates.map(t => `${t.command} — ${t.text.slice(0,100)}`).join("
+") : "Шаблонов пока нет.");
       await ctx.reply("Для удаления отправь /template_delete !команда");
       return;
     }
@@ -214,7 +220,8 @@ export function registerAdminHandlers(bot: Bot): void {
       await setAdminState(ctx.env, ownerId, null);
       await ctx.reply("Сохранено.", { reply_markup: menu() });
     } catch (error) {
-      await ctx.reply(`Не удалось сохранить: ${String(error)}\nПопробуй ещё раз или отправь /settings.`);
+      await ctx.reply(`Не удалось сохранить: ${String(error)}
+Попробуй ещё раз или отправь /settings.`);
     }
   });
 }
