@@ -94,7 +94,7 @@ export function registerBusinessHandlers(bot: Bot): void {
     if (!connectionId || !message.chat || message.chat.type !== "private") return;
 
     const connection = await getConnection(ctx.env, connectionId);
-    if (!connection?.is_enabled) return;
+    if (!connection?.is_enabled || !await isAuthorizedUser(ctx.env, connection.owner_user_id)) return;
 
     const incomingText = textOf(message as unknown as Record<string, any>);
     const sender = message.from;
@@ -193,7 +193,7 @@ export function registerBusinessHandlers(bot: Bot): void {
     const connectionId = message.business_connection_id;
     if (!connectionId) return;
     const connection = await getConnection(ctx.env, connectionId);
-    if (!connection) return;
+    if (!connection || !await isAuthorizedUser(ctx.env, connection.owner_user_id)) return;
     const old = await getMessage(ctx.env, connectionId, message.chat.id, message.message_id);
     const nextText = textOf(message as unknown as Record<string, any>);
     if (old) {
