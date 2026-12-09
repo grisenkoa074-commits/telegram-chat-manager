@@ -26,7 +26,7 @@ async function notifyOwner(ctx: AppContext, ownerChatId: number, text: string): 
 }
 
 async function forwardLead(ctx: AppContext, ownerId: number, connectionId: string, chatId: number, name: string, username: string, summary: string): Promise<void> {
-  const settings = await getSettings(ctx.env, connection.owner_user_id);
+  const settings = await getSettings(ctx.env, ownerId);
   const target = settings.leads_chat_id || (String(ownerId) === ctx.env.ADMIN_ID ? ctx.env.LEADS_CHAT_ID : undefined);
   if (!target) {
     await notifyOwner(ctx, Number(ctx.env.ADMIN_ID), "Лид обнаружен, но LEADS_CHAT_ID не настроен. Заполни его в /settings.");
@@ -79,7 +79,11 @@ export function registerBusinessHandlers(bot: Bot): void {
   bot.on("business_connection", async rawCtx => {
     const ctx = rawCtx as AppContext;
     const c = ctx.update.business_connection;
-    if (!await isAuthorizedUser(ctx.env, c.user.id)) {\n      await notifyOwner(ctx, c.user_chat_id, `Доступ к Chat Manager не выдан. Попроси владельца пригласить тебя командой /invite ${c.user.id}.`);\n      return;\n    }\n    await saveConnection(ctx.env, {
+    if (!await isAuthorizedUser(ctx.env, c.user.id)) {
+      await notifyOwner(ctx, c.user_chat_id, `Доступ к Chat Manager не выдан. Попроси владельца пригласить тебя командой /invite ${c.user.id}.`);
+      return;
+    }
+    await saveConnection(ctx.env, {
       id: c.id, ownerId: c.user.id, userChatId: c.user_chat_id,
       enabled: c.is_enabled, rights: c.rights
     });
