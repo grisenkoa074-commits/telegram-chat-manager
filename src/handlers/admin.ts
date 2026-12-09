@@ -48,7 +48,7 @@ export function registerAdminHandlers(bot: Bot<AppContext>): void {
   bot.callbackQuery(/^.+$/, async rawCtx => {
     const ctx = rawCtx as AppContext;
     if (!ownerOnly(ctx)) { await ctx.answerCallbackQuery({ text: "Нет доступа" }); return; }
-    const data = ctx.callbackQuery.data;
+    const data = ctx.callbackQuery.data ?? "";
     await ctx.answerCallbackQuery();
     if (data === "menu") { await showMenu(ctx); return; }
 

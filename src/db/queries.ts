@@ -121,7 +121,7 @@ export async function setPaused(env: Env, connectionId: string, chatId: number, 
 
 export async function findTemplate(env: Env, command: string): Promise<{text:string;media_type:string|null;file_id:string|null}|null> {
   return await env.DB.prepare("SELECT text,media_type,file_id FROM templates WHERE command=?")
-    .bind(command).first();
+    .bind(command).first<{text:string;media_type:string|null;file_id:string|null}>();
 }
 
 export async function listTemplates(env: Env): Promise<Array<{command:string;text:string}>> {
@@ -153,7 +153,7 @@ export async function setAdminState(env: Env, adminId: number, state: string | n
 
 export async function getAdminState(env: Env, adminId: number): Promise<{state:string;payload:string}|null> {
   return await env.DB.prepare("SELECT state,payload FROM admin_state WHERE admin_id=?")
-    .bind(adminId).first();
+    .bind(adminId).first<{state:string;payload:string}>();
 }
 
 export async function saveLead(env: Env, connectionId: string, chatId: number, name: string, username: string, summary: string): Promise<void> {

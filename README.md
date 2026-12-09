@@ -93,7 +93,7 @@ npx wrangler secret put OPENAI_API_KEY
 npx wrangler secret put WEBHOOK_SECRET
 ```
 
-`WEBHOOK_SECRET` — длинная случайная строка (рекомендуется 32+ случайных символа). `ADMIN_ID` — числовой Telegram user ID владельца. Для OpenRouter укажи `OPENAI_BASE_URL=https://openrouter.ai/api` и подходящий `OPENAI_MODEL` в vars в Cloudflare/Wrangler. Для OpenAI используй `https://api.openai.com`.
+`WEBHOOK_SECRET` — случайная строка из допустимых Telegram символов A-Z, a-z, 0-9, _ и - (например, `openssl rand -hex 32`). `ADMIN_ID` — числовой Telegram user ID владельца. Для OpenRouter укажи `OPENAI_BASE_URL=https://openrouter.ai/api` и подходящий `OPENAI_MODEL` в vars в Cloudflare/Wrangler. Для OpenAI используй `https://api.openai.com`.
 
 В `wrangler.toml` или Cloudflare Worker Variables установи:
 - `OPENAI_BASE_URL`
@@ -137,7 +137,7 @@ curl https://YOUR_WORKER_URL/health
 1. Открой Cloudflare Dashboard → **Workers & Pages** → **Create** → **Connect to Git** (или Workers Builds).
 2. Подключи GitHub и выбери `grisenkoa074-commits/telegram-chat-manager`, ветку `main`.
 3. Укажи корень проекта `/`.
-4. Build command: `npm ci && npm run typecheck`.
+4. Build command: `npm install && npm run typecheck`.
 5. Deploy command: `npx wrangler deploy`.
 6. Добавь D1 binding с переменным именем **DB** и выбери созданную базу.
 7. Добавь секреты `BOT_TOKEN`, `ADMIN_ID`, `OPENAI_API_KEY`, `WEBHOOK_SECRET` в настройках Worker/Build environment. Добавь обычные переменные `OPENAI_BASE_URL`, `OPENAI_MODEL`, `PUBLIC_URL`.
