@@ -42,8 +42,8 @@ async function showMenu(ctx: AppContext): Promise<void> {
   ];
   if (isRoot(ctx)) text.push("", "Управление доступом:", "/invite TELEGRAM_ID — пригласить", "/users — список приглашённых", "/revoke TELEGRAM_ID — закрыть доступ");
   const body = text.join("\n");
-  if (ctx.callbackQuery) await ctx.editMessageText(text, { reply_markup: menu() });
-  else await ctx.reply(text, { reply_markup: menu() });
+  if (ctx.callbackQuery) await ctx.editMessageText(body, { reply_markup: menu() });
+  else await ctx.reply(body, { reply_markup: menu() });
 }
 
 export function registerAdminHandlers(bot: Bot): void {
