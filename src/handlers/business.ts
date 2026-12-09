@@ -120,7 +120,7 @@ export function registerBusinessHandlers(bot: Bot): void {
         await forwardLead(ctx, connectionId, message.chat.id, message.chat.first_name ?? "Клиент", message.chat.username ?? "", summary);
         return;
       }
-      if (command.startsWith("!")) {
+      if (command.startsWith("!") || (command.startsWith("/") && !["/stop_ai", "/start_ai", "/lead"].includes(command.split(/\s/)[0]))) {
         const template = await findTemplate(ctx.env, command.split(/\s/)[0]);
         if (template) {
           try {
