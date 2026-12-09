@@ -6,8 +6,7 @@ import { isWorkingTime } from "../services/schedule";
 
 function textOf(message: Record<string, any>): string {
   if (message.contact) {
-    const c = message.contact as { phone_number?: string; first_name?: string; last_name?: string; user_id?: number } | undefined;
-    if (!c) return "";
+    const c = message.contact as { phone_number?: string; first_name?: string; last_name?: string; user_id?: number };
     return `Контакт клиента: ${[c.first_name,c.last_name].filter(Boolean).join(" ")}; телефон: ${c.phone_number ?? "не указан"}; Telegram ID: ${c.user_id ?? "не указан"}`;
   }
   return String(message.text ?? message.caption ?? "");
@@ -44,8 +43,7 @@ async function forwardLead(ctx: AppContext, ownerId: number, connectionId: strin
     "",
     "Сводка:",
     summary || "Нет сводки"
-  ].join("
-");
+  ].join("\n");
   try { await ctx.api.sendMessage(Number(target), card, { link_preview_options: { is_disabled: true } }); }
   catch (error) { console.error("Lead forwarding failed", error); }
 }
@@ -81,7 +79,6 @@ export function registerBusinessHandlers(bot: Bot): void {
   bot.on("business_connection", async rawCtx => {
     const ctx = rawCtx as AppContext;
     const c = ctx.update.business_connection;
-    if (!c) return;
     await saveConnection(ctx.env, {
       id: c.id, ownerId: c.user.id, userChatId: c.user_chat_id,
       enabled: c.is_enabled, rights: c.rights
@@ -91,14 +88,12 @@ export function registerBusinessHandlers(bot: Bot): void {
       return;
     }
     const status = c.is_enabled ? "подключён" : "отключён";
-    await notifyOwner(ctx, c.user_chat_id, `Telegram Business ${status}.
-Connection ID: ${c.id}`);
+    await notifyOwner(ctx, c.user_chat_id, `Telegram Business ${status}.\nConnection ID: ${c.id}`);
   });
 
   bot.on("business_message", async rawCtx => {
     const ctx = rawCtx as AppContext;
     const message = ctx.update.business_message;
-    if (!message) return;
     const connectionId = message.business_connection_id;
     if (!connectionId || !message.chat || message.chat.type !== "private") return;
 
@@ -125,8 +120,7 @@ Connection ID: ${c.id}`);
       }
       if (command === "/lead") {
         const history = await getHistory(ctx.env, connectionId, message.chat.id);
-        const summary = history.map(m => `${m.direction === "in" ? "Клиент" : "Менеджер"}: ${m.text}`).join("
-").slice(-2500);
+        const summary = history.map(m => `${m.direction === "in" ? "Клиент" : "Менеджер"}: ${m.text}`).join("\n").slice(-2500);
         await forwardLead(ctx, connection.owner_user_id, connectionId, message.chat.id, message.chat.first_name ?? "Клиент", message.chat.username ?? "", summary);
         return;
       }
@@ -200,7 +194,6 @@ Connection ID: ${c.id}`);
   bot.on("edited_business_message", async rawCtx => {
     const ctx = rawCtx as AppContext;
     const message = ctx.update.edited_business_message;
-    if (!message) return;
     const connectionId = message.business_connection_id;
     if (!connectionId) return;
     const connection = await getConnection(ctx.env, connectionId);
@@ -221,16 +214,13 @@ Connection ID: ${c.id}`);
     if (settings.notify_edits && old) {
       const who = old.sender_name || old.username || `ID ${old.sender_id ?? "?"}`;
       await notifyOwner(ctx, connection.user_chat_id,
-        `Пользователь ${who} изменил сообщение.
-Было: ${old.text || "[медиа]"}
-Стало: ${nextText || "[медиа]"}`);
+        `Пользователь ${who} изменил сообщение.\nБыло: ${old.text || "[медиа]"}\nСтало: ${nextText || "[медиа]"}`);
     }
   });
 
   bot.on("deleted_business_messages", async rawCtx => {
     const ctx = rawCtx as AppContext;
     const deleted = ctx.update.deleted_business_messages;
-    if (!deleted) return;
     const connection = await getConnection(ctx.env, deleted.business_connection_id);
     if (!connection) return;
     const rows = await deletedMessages(ctx.env, deleted.business_connection_id, deleted.chat.id, deleted.message_ids);
@@ -238,9 +228,7 @@ Connection ID: ${c.id}`);
     if (!settings.notify_deletes || !rows.length) return;
     const body = rows.map(m =>
       `#${m.message_id} — ${m.sender_name || m.username || "Пользователь"}: ${m.text || "[медиа без текста]"}`
-    ).join("
-");
-    await notifyOwner(ctx, connection.user_chat_id, `🗑 Удалённые сообщения в чате ${deleted.chat.id}:
-${body}`);
+    ).join("\n");
+    await notifyOwner(ctx, connection.user_chat_id, `🗑 Удалённые сообщения в чате ${deleted.chat.id}:\n${body}`);
   });
 }
