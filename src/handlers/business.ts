@@ -6,7 +6,7 @@ import { isWorkingTime } from "../services/schedule";
 
 function textOf(message: Record<string, any>): string {
   if (message.contact) {
-    const c = message.contact as { phone_number?: string; first_name?: string; last_name?: string; user_id?: number };
+    const c = message.contact as { phone_number?: string; first_name?: string; last_name?: string; user_id?: number } | undefined;\n    if (!c) return "";
     return `Контакт клиента: ${[c.first_name,c.last_name].filter(Boolean).join(" ")}; телефон: ${c.phone_number ?? "не указан"}; Telegram ID: ${c.user_id ?? "не указан"}`;
   }
   return String(message.text ?? message.caption ?? "");
@@ -78,7 +78,7 @@ async function runAi(ctx: AppContext, ownerId: number, connectionId: string, cha
 export function registerBusinessHandlers(bot: Bot): void {
   bot.on("business_connection", async rawCtx => {
     const ctx = rawCtx as AppContext;
-    const c = ctx.update.business_connection;
+    const c = ctx.update.business_connection;\n    if (!c) return;
     await saveConnection(ctx.env, {
       id: c.id, ownerId: c.user.id, userChatId: c.user_chat_id,
       enabled: c.is_enabled, rights: c.rights
@@ -93,7 +93,7 @@ export function registerBusinessHandlers(bot: Bot): void {
 
   bot.on("business_message", async rawCtx => {
     const ctx = rawCtx as AppContext;
-    const message = ctx.update.business_message;
+    const message = ctx.update.business_message;\n    if (!message) return;
     const connectionId = message.business_connection_id;
     if (!connectionId || !message.chat || message.chat.type !== "private") return;
 
@@ -193,7 +193,7 @@ export function registerBusinessHandlers(bot: Bot): void {
 
   bot.on("edited_business_message", async rawCtx => {
     const ctx = rawCtx as AppContext;
-    const message = ctx.update.edited_business_message;
+    const message = ctx.update.edited_business_message;\n    if (!message) return;
     const connectionId = message.business_connection_id;
     if (!connectionId) return;
     const connection = await getConnection(ctx.env, connectionId);
@@ -220,7 +220,7 @@ export function registerBusinessHandlers(bot: Bot): void {
 
   bot.on("deleted_business_messages", async rawCtx => {
     const ctx = rawCtx as AppContext;
-    const deleted = ctx.update.deleted_business_messages;
+    const deleted = ctx.update.deleted_business_messages;\n    if (!deleted) return;
     const connection = await getConnection(ctx.env, deleted.business_connection_id);
     if (!connection) return;
     const rows = await deletedMessages(ctx.env, deleted.business_connection_id, deleted.chat.id, deleted.message_ids);
