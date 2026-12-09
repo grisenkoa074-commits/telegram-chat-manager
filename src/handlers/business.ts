@@ -1,6 +1,6 @@
 import type { Bot } from "grammy";
 import type { AppContext } from "../types";
-import { findTemplate, getConnection, getHistory, getMessage, getSettings, isPaused, saveConnection, saveLead, saveMessage, setPaused, updateMessageText, deletedMessages } from "../db/queries";
+import { findTemplate, getConnection, getHistory, getMessage, getSettings, isAuthorizedUser, isPaused, saveConnection, saveLead, saveMessage, setPaused, updateMessageText, deletedMessages } from "../db/queries";
 import { generateReply } from "../services/ai";
 import { isWorkingTime } from "../services/schedule";
 
@@ -25,9 +25,9 @@ async function notifyOwner(ctx: AppContext, ownerChatId: number, text: string): 
   catch (error) { console.error("Owner notification failed", error); }
 }
 
-async function forwardLead(ctx: AppContext, connectionId: string, chatId: number, name: string, username: string, summary: string): Promise<void> {
-  const settings = await getSettings(ctx.env);
-  const target = settings.leads_chat_id || ctx.env.LEADS_CHAT_ID;
+async function forwardLead(ctx: AppContext, ownerId: number, connectionId: string, chatId: number, name: string, username: string, summary: string): Promise<void> {
+  const settings = await getSettings(ctx.env, connection.owner_user_id);
+  const target = settings.leads_chat_id || (String(ownerId) === ctx.env.ADMIN_ID ? ctx.env.LEADS_CHAT_ID : undefined);
   if (!target) {
     await notifyOwner(ctx, Number(ctx.env.ADMIN_ID), "Лид обнаружен, но LEADS_CHAT_ID не настроен. Заполни его в /settings.");
     return;
@@ -48,12 +48,12 @@ async function forwardLead(ctx: AppContext, connectionId: string, chatId: number
   catch (error) { console.error("Lead forwarding failed", error); }
 }
 
-async function runAi(ctx: AppContext, connectionId: string, chatId: number, ownerChatId: number, customerName: string, username: string, latestText: string): Promise<void> {
+async function runAi(ctx: AppContext, ownerId: number, connectionId: string, chatId: number, ownerChatId: number, customerName: string, username: string, latestText: string): Promise<void> {
   try {
     await ctx.api.raw.sendChatAction({
       chat_id: chatId, action: "typing", business_connection_id: connectionId
     });
-    const settings = await getSettings(ctx.env);
+    const settings = await getSettings(ctx.env, ownerId);
     const history = await getHistory(ctx.env, connectionId, chatId);
     const result = await generateReply(ctx.env, settings, history, latestText);
     if (!result.reply.trim()) return;
@@ -67,7 +67,7 @@ async function runAi(ctx: AppContext, connectionId: string, chatId: number, owne
     });
 
     if (result.isLead) {
-      await forwardLead(ctx, connectionId, chatId, customerName, username, result.leadSummary);
+      await forwardLead(ctx, ownerId, connectionId, chatId, customerName, username, result.leadSummary);
     }
   } catch (error) {
     console.error("AI processing failed", error);
@@ -79,7 +79,7 @@ export function registerBusinessHandlers(bot: Bot): void {
   bot.on("business_connection", async rawCtx => {
     const ctx = rawCtx as AppContext;
     const c = ctx.update.business_connection;
-    await saveConnection(ctx.env, {
+    if (!await isAuthorizedUser(ctx.env, c.user.id)) {\n      await notifyOwner(ctx, c.user_chat_id, `Доступ к Chat Manager не выдан. Попроси владельца пригласить тебя командой /invite ${c.user.id}.`);\n      return;\n    }\n    await saveConnection(ctx.env, {
       id: c.id, ownerId: c.user.id, userChatId: c.user_chat_id,
       enabled: c.is_enabled, rights: c.rights
     });
@@ -117,11 +117,11 @@ export function registerBusinessHandlers(bot: Bot): void {
       if (command === "/lead") {
         const history = await getHistory(ctx.env, connectionId, message.chat.id);
         const summary = history.map(m => `${m.direction === "in" ? "Клиент" : "Менеджер"}: ${m.text}`).join("\n").slice(-2500);
-        await forwardLead(ctx, connectionId, message.chat.id, message.chat.first_name ?? "Клиент", message.chat.username ?? "", summary);
+        await forwardLead(ctx, connection.owner_user_id, connectionId, message.chat.id, message.chat.first_name ?? "Клиент", message.chat.username ?? "", summary);
         return;
       }
       if (command.startsWith("!") || (command.startsWith("/") && !["/stop_ai", "/start_ai", "/lead"].includes(command.split(/\s/)[0]))) {
-        const template = await findTemplate(ctx.env, command.split(/\s/)[0]);
+        const template = await findTemplate(ctx.env, connection.owner_user_id, command.split(/\s/)[0]);
         if (template) {
           try {
             await ctx.api.raw.deleteBusinessMessages({ business_connection_id: connectionId, message_ids: [message.message_id] });
@@ -157,7 +157,7 @@ export function registerBusinessHandlers(bot: Bot): void {
       direction: "in", text: incomingText, media
     });
 
-    const settings = await getSettings(ctx.env);
+    const settings = await getSettings(ctx.env, connection.owner_user_id);
     if (!settings.ai_enabled || await isPaused(ctx.env, connectionId, message.chat.id)) return;
 
     const working = isWorkingTime(new Date(), {
@@ -182,7 +182,7 @@ export function registerBusinessHandlers(bot: Bot): void {
 
     const customerName = [sender?.first_name, sender?.last_name].filter(Boolean).join(" ") || "Клиент";
     ctx.executionCtx.waitUntil(runAi(
-      ctx, connectionId, message.chat.id, connection.user_chat_id,
+      ctx, connection.owner_user_id, connectionId, message.chat.id, connection.user_chat_id,
       customerName, sender?.username ?? "", incomingText || "[медиа-сообщение]"
     ));
   });
@@ -206,7 +206,7 @@ export function registerBusinessHandlers(bot: Bot): void {
         media: mediaOf(message as unknown as Record<string, any>)
       });
     }
-    const settings = await getSettings(ctx.env);
+    const settings = await getSettings(ctx.env, connection.owner_user_id);
     if (settings.notify_edits && old) {
       const who = old.sender_name || old.username || `ID ${old.sender_id ?? "?"}`;
       await notifyOwner(ctx, connection.user_chat_id,
@@ -220,7 +220,7 @@ export function registerBusinessHandlers(bot: Bot): void {
     const connection = await getConnection(ctx.env, deleted.business_connection_id);
     if (!connection) return;
     const rows = await deletedMessages(ctx.env, deleted.business_connection_id, deleted.chat.id, deleted.message_ids);
-    const settings = await getSettings(ctx.env);
+    const settings = await getSettings(ctx.env, connection.owner_user_id);
     if (!settings.notify_deletes || !rows.length) return;
     const body = rows.map(m =>
       `#${m.message_id} — ${m.sender_name || m.username || "Пользователь"}: ${m.text || "[медиа без текста]"}`
