@@ -61,7 +61,7 @@ export function registerAdminHandlers(bot: Bot): void {
   bot.command("invite", async rawCtx => {
     const ctx = rawCtx as AppContext;
     if (!isRoot(ctx)) return;
-    const value = ctx.match.trim().split(/\s/)[0];
+    const value = (typeof ctx.match === "string" ? ctx.match : "").trim().split(/\s/)[0] ?? "";
     if (!/^\d{5,15}$/.test(value)) {
       await ctx.reply("Использование: /invite TELEGRAM_ID");
       return;
@@ -104,7 +104,7 @@ export function registerAdminHandlers(bot: Bot): void {
   bot.callbackQuery(/^.+$/, async rawCtx => {
     const ctx = rawCtx as AppContext;
     if (!await canUseBot(ctx)) { await ctx.answerCallbackQuery({ text: "Нет доступа" }); return; }
-    const data = ctx.callbackQuery.data ?? "";
+    if (!ctx.callbackQuery) return;\n    const data = ctx.callbackQuery.data ?? "";
     await ctx.answerCallbackQuery();
     const ownerId = ctx.from!.id;
     if (data === "menu") { await showMenu(ctx); return; }
@@ -151,7 +151,7 @@ export function registerAdminHandlers(bot: Bot): void {
   bot.command("template_delete", async rawCtx => {
     const ctx = rawCtx as AppContext;
     if (!await canUseBot(ctx)) return;
-    const command = ctx.match.trim().split(/\s/)[0];
+    const command = (typeof ctx.match === "string" ? ctx.match : "").trim().split(/\s/)[0] ?? "";
     if (!/^[!\/][\p{L}\p{N}_-]{1,32}$/u.test(command)) {
       await ctx.reply("Использование: /template_delete !оплата"); return;
     }
