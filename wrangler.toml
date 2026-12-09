@@ -1,0 +1,15 @@
+name = "telegram-chat-manager"
+main = "src/index.ts"
+compatibility_date = "2026-12-09"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+[vars]
+OPENAI_BASE_URL = "https://api.openai.com"
+OPENAI_MODEL = "gpt-4o-mini"
+PUBLIC_URL = "https://telegram-chat-manager.YOUR_SUBDOMAIN.workers.dev"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "telegram-chat-manager"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"

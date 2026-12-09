@@ -1,0 +1,22 @@
+{
+  "name": "telegram-chat-manager-workers",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "typecheck": "tsc --noEmit",
+    "deploy": "npm run typecheck && wrangler deploy",
+    "db:local": "wrangler d1 execute DB --local --file=./schema.sql",
+    "db:remote": "wrangler d1 execute DB --remote --file=./schema.sql",
+    "webhook": "wrangler secret put WEBHOOK_SECRET"
+  },
+  "dependencies": {
+    "grammy": "^1.38.4"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20261209.0",
+    "typescript": "^5.9.3",
+    "wrangler": "^4.52.0"
+  }
+}
