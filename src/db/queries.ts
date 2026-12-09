@@ -13,11 +13,35 @@ const DEFAULTS: AppSettings = {
   leads_chat_id: ""
 };
 
-export async function claimUpdate(env: Env, updateId: number): Promise<boolean> {
+export async function isAuthorizedUser(env: Env, userId: number): Promise<boolean> {
+  if (String(userId) === env.ADMIN_ID) return true;
+  const row = await env.DB.prepare(
+    "SELECT 1 AS ok FROM authorized_users WHERE telegram_user_id=? AND is_active=1"
+  ).bind(userId).first<{ok:number}>();
+  return Boolean(row);
+}
+
+export async function inviteUser(env: Env, userId: number, invitedBy: number): Promise<void> {
+  await env.DB.prepare(`
+    INSERT INTO authorized_users(telegram_user_id, invited_by, is_active)
+    VALUES(?,?,1)
+    ON CONFLICT(telegram_user_id) DO UPDATE SET invited_by=excluded.invited_by,
+      is_active=1, updated_at=datetime('now')
+  `).bind(userId, invitedBy).run();
+}
+
+export async function revokeUser(env: Env, userId: number): Promise<boolean> {
   const result = await env.DB.prepare(
-    "INSERT OR IGNORE INTO webhook_updates(update_id) VALUES (?)"
-  ).bind(updateId).run();
-  return result.meta.changes === 1;
+    "UPDATE authorized_users SET is_active=0, updated_at=datetime('now') WHERE telegram_user_id=?"
+  ).bind(userId).run();
+  return result.meta.changes > 0;
+}
+
+export async function listAuthorizedUsers(env: Env): Promise<Array<{telegram_user_id:number;invited_by:number;created_at:string}>> {
+  const result = await env.DB.prepare(
+    "SELECT telegram_user_id, invited_by, created_at FROM authorized_users WHERE is_active=1 ORDER BY created_at"
+  ).all<{telegram_user_id:number;invited_by:number;created_at:string}>();
+  return result.results;
 }
 
 export async function saveConnection(env: Env, c: {
@@ -38,8 +62,9 @@ export async function getConnection(env: Env, id: string): Promise<ConnectionRow
     .bind(id).first<ConnectionRow>();
 }
 
-export async function getSettings(env: Env): Promise<AppSettings> {
-  const rows = await env.DB.prepare("SELECT key,value FROM settings").all<{key:string;value:string}>();
+export async function getSettings(env: Env, ownerId: number): Promise<AppSettings> {
+  const rows = await env.DB.prepare("SELECT key,value FROM user_settings WHERE owner_user_id=?")
+    .bind(ownerId).all<{key:string;value:string}>();
   const values = new Map<string, string>(rows.results.map(r => [r.key, r.value] as [string, string]));
   return {
     ai_enabled: values.has("ai_enabled") ? values.get("ai_enabled") === "true" : DEFAULTS.ai_enabled,
@@ -55,11 +80,11 @@ export async function getSettings(env: Env): Promise<AppSettings> {
   };
 }
 
-export async function setSetting(env: Env, key: string, value: string): Promise<void> {
+export async function setSetting(env: Env, ownerId: number, key: string, value: string): Promise<void> {
   await env.DB.prepare(`
-    INSERT INTO settings(key,value) VALUES(?,?)
-    ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=datetime('now')
-  `).bind(key,value).run();
+    INSERT INTO user_settings(owner_user_id,key,value) VALUES(?,?,?)
+    ON CONFLICT(owner_user_id,key) DO UPDATE SET value=excluded.value,updated_at=datetime('now')
+  `).bind(ownerId,key,value).run();
 }
 
 export async function saveMessage(env: Env, m: {
@@ -119,25 +144,26 @@ export async function setPaused(env: Env, connectionId: string, chatId: number, 
   `).bind(connectionId,chatId,paused ? 1 : 0).run();
 }
 
-export async function findTemplate(env: Env, command: string): Promise<{text:string;media_type:string|null;file_id:string|null}|null> {
-  return await env.DB.prepare("SELECT text,media_type,file_id FROM templates WHERE command=?")
-    .bind(command).first<{text:string;media_type:string|null;file_id:string|null}>();
+export async function findTemplate(env: Env, ownerId: number, command: string): Promise<{text:string;media_type:string|null;file_id:string|null}|null> {
+  return await env.DB.prepare("SELECT text,media_type,file_id FROM user_templates WHERE owner_user_id=? AND command=?")
+    .bind(ownerId,command).first<{text:string;media_type:string|null;file_id:string|null}>();
 }
 
-export async function listTemplates(env: Env): Promise<Array<{command:string;text:string}>> {
-  const r = await env.DB.prepare("SELECT command,text FROM templates ORDER BY command").all<{command:string;text:string}>();
+export async function listTemplates(env: Env, ownerId: number): Promise<Array<{command:string;text:string}>> {
+  const r = await env.DB.prepare("SELECT command,text FROM user_templates WHERE owner_user_id=? ORDER BY command")
+    .bind(ownerId).all<{command:string;text:string}>();
   return r.results;
 }
 
-export async function upsertTemplate(env: Env, command: string, text: string, mediaType?: string, fileId?: string): Promise<void> {
+export async function upsertTemplate(env: Env, ownerId: number, command: string, text: string, mediaType?: string, fileId?: string): Promise<void> {
   await env.DB.prepare(`
-    INSERT INTO templates(command,text,media_type,file_id) VALUES(?,?,?,?)
-    ON CONFLICT(command) DO UPDATE SET text=excluded.text,media_type=excluded.media_type,file_id=excluded.file_id
-  `).bind(command,text,mediaType ?? null,fileId ?? null).run();
+    INSERT INTO user_templates(owner_user_id,command,text,media_type,file_id) VALUES(?,?,?,?,?)
+    ON CONFLICT(owner_user_id,command) DO UPDATE SET text=excluded.text,media_type=excluded.media_type,file_id=excluded.file_id
+  `).bind(ownerId,command,text,mediaType ?? null,fileId ?? null).run();
 }
 
-export async function deleteTemplate(env: Env, command: string): Promise<void> {
-  await env.DB.prepare("DELETE FROM templates WHERE command=?").bind(command).run();
+export async function deleteTemplate(env: Env, ownerId: number, command: string): Promise<void> {
+  await env.DB.prepare("DELETE FROM user_templates WHERE owner_user_id=? AND command=?").bind(ownerId,command).run();
 }
 
 export async function setAdminState(env: Env, adminId: number, state: string | null, payload = ""): Promise<void> {
