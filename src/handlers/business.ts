@@ -138,11 +138,12 @@ export function registerBusinessHandlers(bot: Bot): void {
           return;
         }
       }
-      if (incomingText) {
+      const ownerMedia = mediaOf(message as unknown as Record<string, any>);
+      if (incomingText || ownerMedia) {
         await saveMessage(ctx.env, {
           connectionId, chatId: message.chat.id, messageId: message.message_id,
           senderId: sender.id, senderName: sender.first_name, username: sender.username,
-          direction: "out", text: incomingText
+          direction: "out", text: incomingText || "[медиа от владельца]", media: ownerMedia
         });
         await setPaused(ctx.env, connectionId, message.chat.id, true);
       }
@@ -195,7 +196,16 @@ export function registerBusinessHandlers(bot: Bot): void {
     if (!connection) return;
     const old = await getMessage(ctx.env, connectionId, message.chat.id, message.message_id);
     const nextText = textOf(message as unknown as Record<string, any>);
-    if (old) await updateMessageText(ctx.env, connectionId, message.chat.id, message.message_id, nextText);
+    if (old) {
+      await updateMessageText(ctx.env, connectionId, message.chat.id, message.message_id, nextText);
+    } else {
+      await saveMessage(ctx.env, {
+        connectionId, chatId: message.chat.id, messageId: message.message_id,
+        senderId: message.from?.id, senderName: message.from?.first_name,
+        username: message.from?.username, direction: "in", text: nextText,
+        media: mediaOf(message as unknown as Record<string, any>)
+      });
+    }
     const settings = await getSettings(ctx.env);
     if (settings.notify_edits && old) {
       const who = old.sender_name || old.username || `ID ${old.sender_id ?? "?"}`;
