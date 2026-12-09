@@ -40,7 +40,7 @@ export async function getConnection(env: Env, id: string): Promise<ConnectionRow
 
 export async function getSettings(env: Env): Promise<AppSettings> {
   const rows = await env.DB.prepare("SELECT key,value FROM settings").all<{key:string;value:string}>();
-  const values = new Map(rows.results.map(r => [r.key, r.value]));
+  const values = new Map<string, string>(rows.results.map(r => [r.key, r.value] as [string, string]));
   return {
     ai_enabled: values.has("ai_enabled") ? values.get("ai_enabled") === "true" : DEFAULTS.ai_enabled,
     system_prompt: values.get("system_prompt") ?? DEFAULTS.system_prompt,
