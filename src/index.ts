@@ -4,8 +4,8 @@ import type { AppContext, Env } from "./types";
 import { registerBusinessHandlers } from "./handlers/business";
 import { registerAdminHandlers } from "./handlers/admin";
 
-function createBot(env: Env, executionCtx: ExecutionContext): Bot<AppContext> {
-  const bot = new Bot<AppContext>(env.BOT_TOKEN);
+function createBot(env: Env, executionCtx: ExecutionContext): Bot {
+  const bot = new Bot(env.BOT_TOKEN);
   // Bind request-scoped Worker context to this Bot instance; no mutable global state.
   bot.use(async (ctx, next) => {
     Object.assign(ctx, { env, executionCtx });

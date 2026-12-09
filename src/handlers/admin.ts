@@ -37,7 +37,7 @@ async function showMenu(ctx: AppContext): Promise<void> {
   else await ctx.reply(text, { reply_markup: menu() });
 }
 
-export function registerAdminHandlers(bot: Bot<AppContext>): void {
+export function registerAdminHandlers(bot: Bot): void {
   bot.command(["start", "settings"], async rawCtx => {
     const ctx = rawCtx as AppContext;
     if (!ownerOnly(ctx)) return;

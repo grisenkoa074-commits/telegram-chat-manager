@@ -75,7 +75,7 @@ async function runAi(ctx: AppContext, connectionId: string, chatId: number, owne
   }
 }
 
-export function registerBusinessHandlers(bot: Bot<AppContext>): void {
+export function registerBusinessHandlers(bot: Bot): void {
   bot.on("business_connection", async rawCtx => {
     const ctx = rawCtx as AppContext;
     const c = ctx.update.business_connection;
