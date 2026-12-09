@@ -136,7 +136,7 @@ export function registerAdminHandlers(bot: Bot): void {
           await setSetting(ctx.env, "leads_chat_id", text.trim());
           break;
         case "template_command":
-          if (!/^[!\/][\p{L}\p{N}_-]{1,32}$/u.test(text.trim())) throw new Error("Команда должна выглядеть как !оплата.");
+          if (!/^[!\/][\p{L}\p{N}_-]{1,32}$/u.test(text.trim())) throw new Error("Команда должна выглядеть как !оплата или /info.");
           await setAdminState(ctx.env, ctx.from!.id, "template_content", text.trim());
           await ctx.reply("Теперь отправь текст или медиа с подписью для шаблона.");
           return;

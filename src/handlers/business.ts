@@ -142,7 +142,7 @@ export function registerBusinessHandlers(bot: Bot): void {
       if (incomingText || ownerMedia) {
         await saveMessage(ctx.env, {
           connectionId, chatId: message.chat.id, messageId: message.message_id,
-          senderId: sender.id, senderName: sender.first_name, username: sender.username,
+          senderId: sender?.id, senderName: sender?.first_name, username: sender?.username,
           direction: "out", text: incomingText || "[медиа от владельца]", media: ownerMedia
         });
         await setPaused(ctx.env, connectionId, message.chat.id, true);
