@@ -17,6 +17,18 @@ export async function sendSectionPhoto(
   caption: string,
   keyboard?: InlineKeyboard
 ): Promise<void> {
+  if (ctx.callbackQuery) {
+    try {
+      const message = ctx.callbackQuery.message;
+      if (message && "photo" in message) {
+        await ctx.editMessageCaption("Раздел открыт.", { reply_markup: { inline_keyboard: [] } });
+      } else {
+        await ctx.editMessageText("Раздел открыт.", { reply_markup: { inline_keyboard: [] } });
+      }
+    } catch (error) {
+      console.warn("Could not clear previous menu message", error);
+    }
+  }
   try {
     await ctx.replyWithPhoto(PHOTOS[kind], { caption, ...(keyboard ? { reply_markup: keyboard } : {}) });
   } catch (error) {
