@@ -1,8 +1,8 @@
 import { Bot, InlineKeyboard } from "grammy";
 import type { AppContext } from "../types";
 import {
-  deleteTemplate, getAdminState, getSettings, inviteUser, isAuthorizedUser,
-  listAuthorizedUsers, listTemplates, revokeUser, setAdminState, setSetting, upsertTemplate
+  deleteTemplate, getAdminState, getSettings, hasPremiumAccess, isAuthorizedUser,
+  listTemplates, setAdminState, setSetting, upsertTemplate
 } from "../db/queries";
 
 function isRoot(ctx: AppContext): boolean {
@@ -13,9 +13,10 @@ async function canUseBot(ctx: AppContext): Promise<boolean> {
   return Boolean(ctx.from && await isAuthorizedUser(ctx.env, ctx.from.id));
 }
 
-function menu() {
+function settingsMenu() {
   return new InlineKeyboard()
     .webApp("👛 Открыть кошелёк", "https://telegram-chat-manager-bot.grisenkoa074.workers.dev/app").row()
+    .text("⬅️ Главное меню", "home").row()
     .text("🤖 ИИ: вкл/выкл", "toggle:ai").row()
     .text("✍️ Системный промпт", "input:prompt").row()
     .text("🕘 Рабочие часы", "input:hours")
@@ -29,10 +30,35 @@ function menu() {
     .text("🔄 Обновить", "menu");
 }
 
+
+function homeMenu() {
+  return new InlineKeyboard()
+    .webApp("👛 Открыть кошелёк", "https://telegram-chat-manager-bot.grisenkoa074.workers.dev/app").row()
+    .text("⭐ Полный доступ — 50 Stars навсегда", "premium:buy").row()
+    .text("⚙️ Настройки", "open:settings");
+}
+
+async function showHome(ctx: AppContext): Promise<void> {
+  const premium = await hasPremiumAccess(ctx.env,ctx.from!.id);
+  const body = [
+    "👋 ДОБРО ПОЖАЛОВАТЬ!",
+    "",
+    "Кошелёк, платежи и инструменты для Telegram Business — в одном месте.",
+    "",
+    premium ? "⭐ Полный доступ активирован навсегда." : "🔒 Бесплатно: базовый кошелёк. Полный доступ к ИИ и мониторингу сообщений — 50 Stars один раз, навсегда.",
+    "",
+    "Выбери нужный раздел ниже."
+  ].join("\\n");
+  if(ctx.callbackQuery) await ctx.editMessageText(body,{reply_markup:homeMenu()});
+  else await ctx.reply(body,{reply_markup:homeMenu()});
+}
+
 async function showMenu(ctx: AppContext): Promise<void> {
   const s = await getSettings(ctx.env, ctx.from!.id);
+  const premium = await hasPremiumAccess(ctx.env,ctx.from!.id);
   const text = [
-    "⚙️ ПАНЕЛЬ УПРАВЛЕНИЯ",
+    "⚙️ НАСТРОЙКИ СЕРВИСА",
+    premium ? "⭐ Полный доступ: активирован навсегда" : "🔒 Платные функции закрыты — полный доступ 50 ⭐ навсегда",
     "",
     `ИИ-менеджер: ${s.ai_enabled ? "ВКЛ" : "ВЫКЛ"}`,
     `График: ${s.work_start}–${s.work_end} (${s.timezone})`,
@@ -46,7 +72,7 @@ async function showMenu(ctx: AppContext): Promise<void> {
     "📚 ДОСТУПНЫЕ КОМАНДЫ",
     "/start — открыть главное меню",
     "/settings — настройки бота",
-    "/payzv СУММА [описание] — счёт в Stars",
+    "/premium — купить полный доступ навсегда за 50 Stars",
     "/invoice ВАЛЮТА СУММА [описание] — криптоссылка",
     "/template_delete !команда — удалить шаблон",
     "",
@@ -67,63 +93,23 @@ async function showMenu(ctx: AppContext): Promise<void> {
     "/walletusers — число записей внутренних балансов"
   );
   const body = text.join("\n");
-  if (ctx.callbackQuery) await ctx.editMessageText(body, { reply_markup: menu() });
+  if (ctx.callbackQuery) await ctx.editMessageText(body, { reply_markup: settingsMenu() });
   else await ctx.reply(body, { reply_markup: menu() });
 }
 
 export function registerAdminHandlers(bot: Bot): void {
-  bot.command(["start", "settings"], async rawCtx => {
+  bot.command("start", async rawCtx => {
     const ctx = rawCtx as AppContext;
     if (ctx.chat?.type !== "private" || !ctx.from) return;
-    if (!await canUseBot(ctx)) {
-      await ctx.reply(`Доступ закрыт. Твой Telegram ID: ${ctx.from.id}\nПопроси владельца сервиса пригласить тебя командой /invite ${ctx.from.id}.`);
-      return;
-    }
+    await setAdminState(ctx.env, ctx.from.id, null);
+    await showHome(ctx);
+  });
+
+  bot.command("settings", async rawCtx => {
+    const ctx = rawCtx as AppContext;
+    if (ctx.chat?.type !== "private" || !ctx.from) return;
     await setAdminState(ctx.env, ctx.from.id, null);
     await showMenu(ctx);
-  });
-
-  bot.command("invite", async rawCtx => {
-    const ctx = rawCtx as AppContext;
-    if (!isRoot(ctx)) return;
-    const value = (typeof ctx.match === "string" ? ctx.match : "").trim().split(/\s/)[0] ?? "";
-    if (!/^\d{5,15}$/.test(value)) {
-      await ctx.reply("Использование: /invite TELEGRAM_ID");
-      return;
-    }
-    const userId = Number(value);
-    if (String(userId) === ctx.env.ADMIN_ID) {
-      await ctx.reply("Ты уже владелец сервиса.");
-      return;
-    }
-    await inviteUser(ctx.env, userId, ctx.from!.id);
-    await ctx.reply(`Пользователь ${userId} приглашён. Пусть откроет бота и отправит /start.`);
-  });
-
-  bot.command("users", async rawCtx => {
-    const ctx = rawCtx as AppContext;
-    if (!isRoot(ctx)) return;
-    const users = await listAuthorizedUsers(ctx.env);
-    await ctx.reply(users.length
-      ? "👥 Активные приглашения:\n" + users.map(u => `• ${u.telegram_user_id} (пригласил ${u.invited_by})`).join("\n")
-      : "Пока нет приглашённых пользователей.");
-  });
-
-  bot.command("revoke", async rawCtx => {
-    const ctx = rawCtx as AppContext;
-    if (!isRoot(ctx)) return;
-    const value = (typeof ctx.match === "string" ? ctx.match : "").trim().split(/\s/)[0] ?? "";
-    if (!/^\d{5,15}$/.test(value)) {
-      await ctx.reply("Использование: /revoke TELEGRAM_ID");
-      return;
-    }
-    const userId = Number(value);
-    if (String(userId) === ctx.env.ADMIN_ID) {
-      await ctx.reply("Нельзя отозвать доступ владельца.");
-      return;
-    }
-    const changed = await revokeUser(ctx.env, userId);
-    await ctx.reply(changed ? `Доступ пользователя ${userId} отозван.` : "Активное приглашение не найдено.");
   });
 
   bot.callbackQuery(/^.+$/, async rawCtx => {
@@ -134,6 +120,8 @@ export function registerAdminHandlers(bot: Bot): void {
     await ctx.answerCallbackQuery();
     const ownerId = ctx.from!.id;
     if (data === "menu") { await showMenu(ctx); return; }
+    if (data === "home") { await showHome(ctx); return; }
+    if (data === "open:settings") { await showMenu(ctx); return; }
 
     if (data === "toggle:ai") {
       const s = await getSettings(ctx.env, ownerId);
