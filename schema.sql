@@ -135,6 +135,17 @@ CREATE TABLE IF NOT EXISTS crypto_deposits (
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   paid_at TEXT
 );
+CREATE TABLE IF NOT EXISTS wallet_addresses (
+  id TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL,
+  label TEXT NOT NULL,
+  asset TEXT NOT NULL,
+  network TEXT NOT NULL,
+  address TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE(user_id, asset, network, address)
+);
+
 CREATE TABLE IF NOT EXISTS wallet_withdrawals (
   withdrawal_id TEXT PRIMARY KEY,
   user_id INTEGER NOT NULL,
