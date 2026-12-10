@@ -16,9 +16,14 @@ const DEFAULTS: AppSettings = {
 export async function isAuthorizedUser(env: Env, userId: number): Promise<boolean> {
   if (String(userId) === env.ADMIN_ID) return true;
   const row = await env.DB.prepare(
-    "SELECT 1 AS ok FROM authorized_users WHERE telegram_user_id=? AND is_active=1"
-  ).bind(userId).first<{ok:number}>();
-  return Boolean(row);
+    "SELECT is_active FROM authorized_users WHERE telegram_user_id=?"
+  ).bind(userId).first<{is_active:number}>();
+  if (row) return row.is_active === 1;
+  // Self-registration on first /start. A revoked account remains blocked because its row is retained.
+  await env.DB.prepare(
+    "INSERT OR IGNORE INTO authorized_users(telegram_user_id, invited_by, is_active) VALUES(?,?,1)"
+  ).bind(userId, userId).run();
+  return true;
 }
 
 export async function inviteUser(env: Env, userId: number, invitedBy: number): Promise<void> {
