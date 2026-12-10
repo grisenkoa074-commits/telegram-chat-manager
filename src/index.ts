@@ -164,6 +164,7 @@ export default {
         { command: "starrate", description: "Курс Stars для пополнения баланса" },
         { command: "exchangeorders", description: "Заявки на обмен Stars" },
         { command: "exchangecomplete", description: "Завершить заявку на обмен" },
+        { command: "exchangemarkup", description: "Настроить маржу обмена" },
         { command: "xrocketstatus", description: "Проверить подключение xRocket Testnet" }
       ];
       try {
