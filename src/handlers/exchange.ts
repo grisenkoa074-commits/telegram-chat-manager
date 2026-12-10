@@ -132,14 +132,21 @@ export function registerExchangeHandlers(bot: Bot): void {
     const order=await ctx.env.DB.prepare("SELECT order_id,user_id,asset,destination,status FROM exchange_orders WHERE substr(order_id,1,8)=? COLLATE NOCASE")
       .bind(shortId).first<{order_id:string;user_id:number;asset:string;destination:string;status:string}>();
     if(!order||order.status!=="paid_waiting_conversion"){await ctx.reply("Оплаченная активная заявка с таким ID не найдена.");return;}
-    const updated=await ctx.env.DB.prepare("UPDATE exchange_orders SET status='completed',payout_amount=?,completed_at=CURRENT_TIMESTAMP WHERE order_id=? AND status='paid_waiting_conversion'")
-      .bind(amount,order.order_id).run();
-    if(updated.meta.changes!==1){await ctx.reply("Заявка уже обработана.");return;}
+    let updatedChanges=0;
     if(order.destination==="internal"){
-      await ctx.env.DB.prepare("INSERT OR IGNORE INTO wallet_ledger(user_id,asset,amount,entry_type,reference_id) VALUES(?,?,?,'stars_exchange',?)")
-        .bind(order.user_id,order.asset,amount,order.order_id).run();
-      await ctx.env.DB.prepare("INSERT INTO wallet_balances(user_id,asset,amount) SELECT user_id,asset,amount FROM wallet_ledger WHERE entry_type='stars_exchange' AND reference_id=? ON CONFLICT(user_id,asset) DO UPDATE SET amount=CAST(wallet_balances.amount AS REAL)+CAST(excluded.amount AS REAL),updated_at=CURRENT_TIMESTAMP")
-        .bind(order.order_id).run();
+      const results=await ctx.env.DB.batch([
+        ctx.env.DB.prepare("UPDATE exchange_orders SET status='completed',payout_amount=?,completed_at=CURRENT_TIMESTAMP WHERE order_id=? AND status='paid_waiting_conversion'").bind(amount,order.order_id),
+        ctx.env.DB.prepare("INSERT OR IGNORE INTO wallet_ledger(user_id,asset,amount,entry_type,reference_id) SELECT user_id,asset,?,'stars_exchange',order_id FROM exchange_orders WHERE order_id=? AND status='completed' AND changes()=1").bind(amount,order.order_id),
+        ctx.env.DB.prepare("INSERT INTO wallet_balances(user_id,asset,amount) SELECT user_id,asset,amount FROM wallet_ledger WHERE entry_type='stars_exchange' AND reference_id=? AND changes()=1 ON CONFLICT(user_id,asset) DO UPDATE SET amount=CAST(wallet_balances.amount AS REAL)+CAST(excluded.amount AS REAL),updated_at=CURRENT_TIMESTAMP").bind(order.order_id)
+      ]);
+      updatedChanges=results[0].meta.changes;
+    }else{
+      const updated=await ctx.env.DB.prepare("UPDATE exchange_orders SET status='completed',payout_amount=?,completed_at=CURRENT_TIMESTAMP WHERE order_id=? AND status='paid_waiting_conversion'")
+        .bind(amount,order.order_id).run();
+      updatedChanges=updated.meta.changes;
+    }
+    if(updatedChanges!==1){await ctx.reply("Заявка уже обработана.");return;}
+    if(order.destination==="internal"){
       await ctx.reply(`✅ Заявка #${shortId} завершена. На внутренний баланс пользователя зачислено ${amount} ${order.asset}.`);
       await ctx.api.sendMessage(order.user_id,`✅ Обмен завершён! На твой внутренний баланс зачислено ${amount} ${order.asset}. Проверить: /wallet`);
     }else{
