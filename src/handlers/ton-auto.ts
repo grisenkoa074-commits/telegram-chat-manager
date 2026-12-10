@@ -44,11 +44,12 @@ function nanoToTon(nano: string): string {
 function safeId(prefix: string, hash: string): string {
   return (prefix + hash.replace(/[^a-zA-Z0-9_-]/g, "")).slice(0, 64);
 }
-async function getTonTransactions(): Promise<TonTx[]> {
+async function getTonTransactions(afterLt: string): Promise<TonTx[]> {
   const url = new URL(TON_API + "/transactions");
   url.searchParams.set("account", TON_ADDRESS);
   url.searchParams.set("limit", "100");
   url.searchParams.set("sort", "asc");
+  url.searchParams.set("start_lt", (BigInt(afterLt) + 1n).toString());
   const response = await fetch(url.toString(), { headers: { Accept: "application/json" } });
   if (!response.ok) throw new Error("TON Center HTTP " + response.status);
   const data = await response.json() as { transactions?: TonTx[] };
@@ -126,6 +127,7 @@ async function processDeposit(env: Env, token: string, row: {tx_hash:string; amo
       }
     }
     if (!order) return;
+    if (["pending","sending","working"].includes(order.status ?? "")) return;
     const sold = Number(order.dealSize ?? "0");
     const received = Number(order.dealFunds ?? "0");
     if (sold <= 0 || !Number.isFinite(received)) {
@@ -146,7 +148,7 @@ export async function runTonAuto(env: Env): Promise<void> {
   const state = await env.DB.prepare("SELECT enabled,last_lt FROM ton_auto_state WHERE id=1").first<{enabled:number;last_lt:string}>();
   if (!state?.enabled || !env.XROCKET_MAINNET_API_TOKEN) return;
 
-  const transactions = await getTonTransactions();
+  const transactions = await getTonTransactions(state.last_lt);
   const newer = transactions.filter(tx => tx.lt && BigInt(tx.lt) > BigInt(state.last_lt)).sort((a,b) => BigInt(a.lt!) < BigInt(b.lt!) ? -1 : 1);
   let cursor = state.last_lt;
   for (const tx of newer) {
