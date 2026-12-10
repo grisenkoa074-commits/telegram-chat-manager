@@ -72,7 +72,7 @@ async function getLatestLt(apiKey?: string): Promise<string> {
   url.searchParams.set("limit", "1");
   url.searchParams.set("sort", "desc");
   const response = await tonFetch(url.toString(), apiKey);
-  if (!response.ok) throw new Error("TON Center HTTP " + response.status);
+  if (!response.ok) throw new Error("TON Center HTTP " + response.status + ": " + (await response.text()).slice(0, 1000));
   const data = await response.json() as { transactions?: TonTx[] };
   return data.transactions?.[0]?.lt ?? "0";
 }
