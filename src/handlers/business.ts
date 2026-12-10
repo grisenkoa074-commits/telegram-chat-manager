@@ -120,6 +120,8 @@ export function registerBusinessHandlers(bot: Bot): void {
         return;
       }
       if (command === "/ai_status") {
+        try { await ctx.api.raw.deleteBusinessMessages({ business_connection_id: connectionId, message_ids: [message.message_id] }); }
+        catch (error) { console.warn("Could not hide AI status command from customer chat", error); }
         const settings = await getSettings(ctx.env, connection.owner_user_id);
         const premium = await hasPremiumAccess(ctx.env, connection.owner_user_id);
         const paused = await isPaused(ctx.env, connectionId, message.chat.id);
