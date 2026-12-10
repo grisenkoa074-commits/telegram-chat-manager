@@ -27,8 +27,8 @@ async function getExchangeQuote(ctx: AppContext, asset: ExchangeAsset, stars: nu
   if (asset === "USDT") return { amount: spendableUsd.toFixed(8).replace(/0+$/, "").replace(/\.$/, ""), usdValue, price: 1, markupPct };
   const symbol = asset + "-USDT";
   const [bookResponse, feeResponse] = await Promise.all([
-    fetch("https://exchange.api.testnet.xrocket.exchange/api/v1/orderbook?symbol=" + encodeURIComponent(symbol) + "&depth=100", { headers: { Accept: "application/json" } }),
-    fetch("https://exchange.api.testnet.xrocket.exchange/api/v1/trade-fees?symbols=" + encodeURIComponent(symbol), { headers: { Accept: "application/json" } })
+    fetch("https://exchange.api.xrocket.exchange/api/v1/orderbook?symbol=" + encodeURIComponent(symbol) + "&depth=100", { headers: { Accept: "application/json" } }),
+    fetch("https://exchange.api.xrocket.exchange/api/v1/trade-fees?symbols=" + encodeURIComponent(symbol), { headers: { Accept: "application/json" } })
   ]);
   if (!feeResponse.ok) throw new Error("xRocket trade fees HTTP " + feeResponse.status);
   const feeData = await feeResponse.json() as TradeFeesResponse;
