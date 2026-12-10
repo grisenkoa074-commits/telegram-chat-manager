@@ -73,9 +73,12 @@ export default {
         checks.databaseError = error instanceof Error ? error.message : String(error);
       }
       try {
-        const me = await new Bot(env.BOT_TOKEN).api.getMe();
+        const api = new Bot(env.BOT_TOKEN).api;
+        const me = await api.getMe();
         checks.telegramApi = "ok";
         checks.botUsername = me.username ?? null;
+        const info = await api.getWebhookInfo();
+        checks.telegramWebhook = { pendingUpdateCount: info.pending_update_count, lastErrorDate: info.last_error_date ?? null, lastErrorMessage: info.last_error_message ?? null };
       } catch (error) {
         checks.telegramApiError = error instanceof Error ? error.message : String(error);
       }
@@ -84,6 +87,8 @@ export default {
           "SELECT error_name, error_message, update_id, created_at FROM webhook_errors ORDER BY id DESC LIMIT 1"
         ).first();
         checks.lastWebhookError = lastError ?? null;
+        const lastEvent = await env.DB.prepare("SELECT update_id, update_type, status, error_message, created_at FROM webhook_events ORDER BY id DESC LIMIT 1").first();
+        checks.lastWebhookEvent = lastEvent ?? null;
       } catch {
         checks.lastWebhookError = null;
       }
@@ -119,12 +124,21 @@ export default {
         return json({ error: "Invalid JSON" }, 400);
       }
 
+      const updateType = Object.keys(update).filter(key => key !== "update_id").join(",") || "unknown";
       try {
+        await env.DB.prepare("CREATE TABLE IF NOT EXISTS webhook_events (id INTEGER PRIMARY KEY AUTOINCREMENT, update_id INTEGER NOT NULL, update_type TEXT NOT NULL, status TEXT NOT NULL, error_message TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+        await env.DB.prepare("INSERT INTO webhook_events(update_id, update_type, status) VALUES (?, ?, ?)").bind(update.update_id, updateType, "received").run();
         const bot = createBot(env, executionCtx);
         await processUpdate(bot, env, update);
+        await env.DB.prepare("UPDATE webhook_events SET status=? WHERE id=(SELECT MAX(id) FROM webhook_events)").bind("success").run();
         return new Response("OK");
       } catch (error) {
-        console.error("Webhook update failed", error);
+        const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+        console.error("Webhook update failed", { updateId: update.update_id, updateType, message });
+        try {
+          await env.DB.prepare("CREATE TABLE IF NOT EXISTS webhook_events (id INTEGER PRIMARY KEY AUTOINCREMENT, update_id INTEGER NOT NULL, update_type TEXT NOT NULL, status TEXT NOT NULL, error_message TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+          await env.DB.prepare("INSERT INTO webhook_events(update_id, update_type, status, error_message) VALUES (?, ?, ?, ?)").bind(update.update_id, updateType, "error", message.slice(0, 1000)).run();
+        } catch (logError) { console.error("Could not save webhook diagnostic", logError); }
         return json({ error: "Update processing failed" }, 500);
       }
     }
