@@ -29,9 +29,17 @@ export function registerPaymentHandlers(bot: Bot): void {
     const ctx = rawCtx as AppContext;
     const query = ctx.preCheckoutQuery;
     if (!query) return;
-    const match = /^premium:(\d+):[0-9a-f-]{36}$/i.exec(query.invoice_payload);
-    const valid = Boolean(match && Number(match[1])===query.from.id && query.currency==="XTR" && query.total_amount===PREMIUM_STARS);
-    if (!valid) { await ctx.answerPreCheckoutQuery(false,"Счёт недействителен. Открой меню и создай новый."); return; }
+    const premium = /^premium:(\d+):[0-9a-f-]{36}$/i.exec(query.invoice_payload);
+    if (premium) {
+      const valid = Number(premium[1])===query.from.id && query.currency==="XTR" && query.total_amount===PREMIUM_STARS;
+      if (!valid) { await ctx.answerPreCheckoutQuery(false,"Счёт недействителен. Открой меню и создай новый."); return; }
+      await ctx.answerPreCheckoutQuery(true);
+      return;
+    }
+    const deposit = await ctx.env.DB.prepare("SELECT user_id,stars_amount,status FROM stars_deposits WHERE payload=?")
+      .bind(query.invoice_payload).first<{user_id:number;stars_amount:number;status:string}>();
+    const validDeposit = Boolean(deposit && deposit.user_id===query.from.id && deposit.status==="pending" && query.currency==="XTR" && query.total_amount===deposit.stars_amount);
+    if (!validDeposit) { await ctx.answerPreCheckoutQuery(false,"Счёт пополнения недействителен или уже использован. Создай новый: /deposit"); return; }
     await ctx.answerPreCheckoutQuery(true);
   });
 
@@ -39,6 +47,26 @@ export function registerPaymentHandlers(bot: Bot): void {
     const ctx = rawCtx as AppContext;
     const payment = ctx.message?.successful_payment;
     if (!payment || !ctx.from) return;
+    const deposit = await ctx.env.DB.prepare("SELECT user_id,asset,amount,stars_amount,status FROM stars_deposits WHERE payload=?")
+      .bind(payment.invoice_payload).first<{user_id:number;asset:string;amount:string;stars_amount:number;status:string}>();
+    if (deposit) {
+      if (deposit.user_id!==ctx.from.id || deposit.status!=="pending" || payment.currency!=="XTR" || payment.total_amount!==deposit.stars_amount) {
+        console.error("Unexpected wallet Stars payment", {userId:ctx.from.id,payload:payment.invoice_payload});
+        return;
+      }
+      await ctx.env.DB.batch([
+        ctx.env.DB.prepare("UPDATE stars_deposits SET status='paid',telegram_payment_charge_id=?,paid_at=CURRENT_TIMESTAMP WHERE payload=? AND user_id=? AND status='pending' AND stars_amount=?")
+          .bind(payment.telegram_payment_charge_id,payment.invoice_payload,ctx.from.id,payment.total_amount),
+        ctx.env.DB.prepare("INSERT OR IGNORE INTO wallet_ledger(user_id,asset,amount,entry_type,reference_id) SELECT user_id,asset,amount,'stars_deposit',telegram_payment_charge_id FROM stars_deposits WHERE payload=? AND status='paid' AND telegram_payment_charge_id=? AND changes()=1")
+          .bind(payment.invoice_payload,payment.telegram_payment_charge_id),
+        ctx.env.DB.prepare("INSERT INTO wallet_balances(user_id,asset,amount) SELECT user_id,asset,amount FROM wallet_ledger WHERE entry_type='stars_deposit' AND reference_id=? AND changes()=1 ON CONFLICT(user_id,asset) DO UPDATE SET amount=CAST(wallet_balances.amount AS REAL)+CAST(excluded.amount AS REAL),updated_at=CURRENT_TIMESTAMP")
+          .bind(payment.telegram_payment_charge_id)
+      ]);
+      await ctx.reply("✅ Оплата Stars прошла! На внутренний баланс зачислено "+deposit.amount+" "+deposit.asset+". Проверить: /wallet");
+      try { await ctx.api.sendMessage(Number(ctx.env.ADMIN_ID),["💳 ПОПОЛНЕНИЕ БАЛАНСА ЧЕРЕЗ TELEGRAM STARS", "Сумма: "+deposit.amount+" "+deposit.asset, "Оплачено: "+payment.total_amount+" Stars", "Пользователь: "+ctx.from.first_name, "Telegram ID: "+ctx.from.id].join("\n")); }
+      catch(error) { console.error("Could not notify about Stars deposit",error); }
+      return;
+    }
     const match = /^premium:(\d+):[0-9a-f-]{36}$/i.exec(payment.invoice_payload);
     if (!match || Number(match[1])!==ctx.from.id || payment.currency!=="XTR" || payment.total_amount!==PREMIUM_STARS) {
       console.error("Unexpected Stars payment", {userId:ctx.from.id,currency:payment.currency,amount:payment.total_amount,payload:payment.invoice_payload});
