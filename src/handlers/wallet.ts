@@ -1,6 +1,7 @@
 import type { Bot } from "grammy";
 import type { AppContext } from "../types";
-import { quoteStarsDeposit } from "../services/pricing";\nimport { sendSectionPhoto, replyErrorPhoto } from "../services/media";
+import { quoteStarsDeposit } from "../services/pricing";
+import { sendSectionPhoto, replyErrorPhoto } from "../services/media";
 
 type ApiResult<T> = { ok: boolean; result?: T; error?: { name?: string; code?: number } };
 
