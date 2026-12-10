@@ -228,6 +228,7 @@ async function processExternalUsdtPayouts(env: Env, token: string): Promise<void
         try {
           transfer = await xrGet<{transferId?:string;status?:string}>(token,"/api/v1/accounts/transfer?clientTransferId="+encodeURIComponent(transferClientId));
         } catch { continue; }
+        if (!transfer) continue;
         if ((transfer.status ?? "").toLowerCase() === "completed") {
           await env.DB.prepare("UPDATE exchange_orders SET payout_status='withdrawal_ready',payout_error=NULL WHERE order_id=?").bind(row.order_id).run();
           stage = "withdrawal_ready";
@@ -278,6 +279,7 @@ async function processExternalUsdtPayouts(env: Env, token: string): Promise<void
         try {
           withdrawal = await xrGet<{withdrawalId?:string;status?:string;txHash?:string;txLink?:string}>(token,"/api/v1/accounts/funding/withdrawal?clientWithdrawalId="+encodeURIComponent(withdrawalClientId));
         } catch { continue; }
+        if (!withdrawal) continue;
         const status = (withdrawal.status ?? "").toUpperCase();
         if (status === "COMPLETED") {
           await finishExternalPayout(env,{...row,quoted_amount:row.payout_amount ?? row.quoted_amount ?? "0"},withdrawal.txHash,withdrawal.txLink);
