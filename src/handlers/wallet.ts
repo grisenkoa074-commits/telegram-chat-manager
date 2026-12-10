@@ -72,7 +72,7 @@ export function registerWalletHandlers(bot: Bot): void {
     try {
       await ctx.env.DB.prepare("INSERT INTO stars_deposits(payload,user_id,asset,amount,stars_amount,status) VALUES(?,?,?,?,?,'pending')")
         .bind(payload,ctx.from.id,coin,amount,stars).run();
-      await ctx.api.sendInvoice(ctx.chat.id,"Пополнение внутреннего баланса",`Зачисление: ${amount} ${coin}. Курс xRocket: 1 ${coin} ≈ ${quote.usdPerAsset.toFixed(6)} USD. Наценка бота: ${quote.markupPct}%. Оплата в Telegram Stars.`,payload,"XTR",[{label:`Пополнение на ${amount} ${coin}`,amount:stars}],{provider_token:""});
+      await ctx.api.sendInvoice(ctx.chat.id,"Пополнение внутреннего баланса",`Пополнение баланса: ${amount} ${coin}. Оплата в Telegram Stars.`,payload,"XTR",[{label:`Пополнение на ${amount} ${coin}`,amount:stars}],{provider_token:""});
     } catch (error) {
       console.error("Telegram Stars deposit invoice error",error);
       await ctx.env.DB.prepare("UPDATE stars_deposits SET status='failed' WHERE payload=? AND status='pending'").bind(payload).run();
