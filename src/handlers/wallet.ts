@@ -120,13 +120,13 @@ export function registerWalletHandlers(bot: Bot): void {
     await ctx.env.DB.batch([
       ctx.env.DB.prepare("UPDATE internal_checks SET status='redeemed',redeemed_by=?,redeemed_at=CURRENT_TIMESTAMP WHERE code=? AND status='active' AND creator_id<>?")
         .bind(ctx.from.id, code, ctx.from.id),
-      ctx.env.DB.prepare("INSERT INTO wallet_balances(user_id,asset,amount) SELECT ?,asset,amount FROM internal_checks WHERE code=? AND status='redeemed' AND redeemed_by=? AND redeemed_at=CURRENT_TIMESTAMP ON CONFLICT(user_id,asset) DO UPDATE SET amount=CAST(wallet_balances.amount AS REAL)+CAST(excluded.amount AS REAL),updated_at=CURRENT_TIMESTAMP")
+      ctx.env.DB.prepare("INSERT OR IGNORE INTO wallet_ledger(user_id,asset,amount,entry_type,reference_id) SELECT ?,asset,amount,'check_redeem',check_id FROM internal_checks WHERE code=? AND status='redeemed' AND redeemed_by=? AND changes()=1")
         .bind(ctx.from.id, code, ctx.from.id),
-      ctx.env.DB.prepare("INSERT INTO wallet_ledger(user_id,asset,amount,entry_type,reference_id) SELECT ?,asset,amount,'check_redeem',check_id FROM internal_checks WHERE code=? AND status='redeemed' AND redeemed_by=? AND redeemed_at=CURRENT_TIMESTAMP")
-        .bind(ctx.from.id, code, ctx.from.id)
+      ctx.env.DB.prepare("INSERT INTO wallet_balances(user_id,asset,amount) SELECT user_id,asset,amount FROM wallet_ledger WHERE entry_type='check_redeem' AND reference_id=(SELECT check_id FROM internal_checks WHERE code=?) AND user_id=? AND changes()=1 ON CONFLICT(user_id,asset) DO UPDATE SET amount=CAST(wallet_balances.amount AS REAL)+CAST(excluded.amount AS REAL),updated_at=CURRENT_TIMESTAMP")
+        .bind(code, ctx.from.id)
     ]);
-    const redeemed = await ctx.env.DB.prepare("SELECT asset,amount FROM internal_checks WHERE code=? AND status='redeemed' AND redeemed_by=? AND redeemed_at=CURRENT_TIMESTAMP")
-      .bind(code, ctx.from.id).first<{asset:string;amount:string}>();
+    const redeemed = await ctx.env.DB.prepare("SELECT asset,amount FROM internal_checks WHERE code=? AND status='redeemed' AND redeemed_by=? AND EXISTS (SELECT 1 FROM wallet_ledger WHERE entry_type='check_redeem' AND reference_id=internal_checks.check_id AND user_id=?)")
+      .bind(code, ctx.from.id, ctx.from.id).first<{asset:string;amount:string}>();
     if (!redeemed) {
       await ctx.reply("Чек не найден, уже использован или принадлежит тебе.");
       return;
@@ -143,12 +143,12 @@ export function registerWalletHandlers(bot: Bot): void {
     if (!check) { await ctx.reply("Активный чек не найден."); return; }
     await ctx.env.DB.batch([
       ctx.env.DB.prepare("UPDATE internal_checks SET status='cancelled',redeemed_at=CURRENT_TIMESTAMP WHERE check_id=? AND status='active'").bind(check.check_id),
-      ctx.env.DB.prepare("INSERT INTO wallet_balances(user_id,asset,amount) VALUES(?,?,?) ON CONFLICT(user_id,asset) DO UPDATE SET amount=CAST(wallet_balances.amount AS REAL)+CAST(excluded.amount AS REAL),updated_at=CURRENT_TIMESTAMP")
-        .bind(ctx.from.id, check.asset, check.amount),
-      ctx.env.DB.prepare("INSERT INTO wallet_ledger(user_id,asset,amount,entry_type,reference_id) VALUES(?,?,?,'check_refund',?)")
-        .bind(ctx.from.id, check.asset, check.amount, check.check_id)
+      ctx.env.DB.prepare("INSERT OR IGNORE INTO wallet_ledger(user_id,asset,amount,entry_type,reference_id) SELECT ?,asset,amount,'check_refund',check_id FROM internal_checks WHERE check_id=? AND status='cancelled' AND changes()=1")
+        .bind(ctx.from.id, check.check_id),
+      ctx.env.DB.prepare("INSERT INTO wallet_balances(user_id,asset,amount) SELECT user_id,asset,amount FROM wallet_ledger WHERE entry_type='check_refund' AND reference_id=? AND user_id=? AND changes()=1 ON CONFLICT(user_id,asset) DO UPDATE SET amount=CAST(wallet_balances.amount AS REAL)+CAST(excluded.amount AS REAL),updated_at=CURRENT_TIMESTAMP")
+        .bind(check.check_id, ctx.from.id)
     ]);
-    await ctx.reply("Чек отменён, средства возвращены на баланс.");
+    await ctx.reply("Чек отменён, возврат обработан. Баланс: /wallet");
   });
 
   bot.command("walletusers", async raw => {
