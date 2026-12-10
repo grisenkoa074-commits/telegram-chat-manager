@@ -8,6 +8,7 @@ import { registerCryptoPayHandlers } from "./handlers/crypto-pay";
 import { registerWalletHandlers } from "./handlers/wallet";
 import { registerExchangeHandlers } from "./handlers/exchange";
 import { handleWalletAppRequest } from "./wallet-app";
+import { registerTonAutoHandlers, runTonAuto } from "./handlers/ton-auto";
 
 const ALLOWED_UPDATES = [
   "message",
@@ -39,6 +40,7 @@ async function createBot(env: Env, executionCtx: ExecutionContext): Promise<Bot>
   registerCryptoPayHandlers(bot);
   registerWalletHandlers(bot);
   registerExchangeHandlers(bot);
+  registerTonAutoHandlers(bot);
   registerAdminHandlers(bot);
   registerBusinessHandlers(bot);
   return bot;
@@ -94,6 +96,9 @@ async function processUpdate(bot: Bot, env: Env, update: Update): Promise<void> 
 }
 
 export default {
+  async scheduled(_controller: ScheduledController, env: Env, executionCtx: ExecutionContext): Promise<void> {
+    executionCtx.waitUntil(runTonAuto(env).catch(error => console.error("Scheduled TON auto-exchange failed", error)));
+  },
   async fetch(request: Request, env: Env, executionCtx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
 
@@ -175,7 +180,8 @@ export default {
         { command: "exchangeorders", description: "Заявки на обмен Stars" },
         { command: "exchangecomplete", description: "Завершить заявку на обмен" },
         { command: "exchangemarkup", description: "Настроить маржу обмена" },
-        { command: "xrocketstatus", description: "Проверить подключение xRocket Testnet" }
+        { command: "xrocketstatus", description: "Проверить подключение xRocket Testnet" },
+        { command: "tonauto", description: "Автоматический обмен входящих TON на USDT" }
       ];
       try {
         await bot.api.setMyCommands(userCommands, { scope: { type: "default" } });
