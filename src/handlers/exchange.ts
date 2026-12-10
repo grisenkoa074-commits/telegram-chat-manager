@@ -62,7 +62,7 @@ async function createExchangeInvoice(ctx: AppContext, asset: ExchangeAsset, star
   const destinationText = destination === "internal" ? "внутренний баланс бота" : "внешний кошелёк";
   try {
     await ctx.api.sendInvoice(ctx.chat.id,"Обмен Telegram Stars → "+asset,
-      `Заявка на обмен ${stars} Stars в ${asset}. Расчётная сумма: ${quote.amount} ${asset}. Маржа сервиса: ${quote.markupPct}%. Получение: ${destinationText}. Комиссия taker xRocket учтена по опубликованной ставке; изменение стакана может повлиять на фактическую сумму. Зачисление после конвертации Stars владельцем сервиса.`,
+      `Заявка на обмен ${stars} Stars в ${asset}. Ориентировочная сумма: ${quote.amount} ${asset}. Получение: ${destinationText}. Итоговая сумма зависит от исполнения ордера на xRocket и будет подтверждена после конвертации.`,
       payload,"XTR",[{label:`Заявка на обмен в ${asset}`,amount:stars}],{provider_token:""});
   } catch (error) {
     await ctx.env.DB.prepare("UPDATE exchange_orders SET status='invoice_error' WHERE order_id=? AND status='pending_payment'").bind(orderId).run();
@@ -189,7 +189,7 @@ export function registerExchangeHandlers(bot: Bot): void {
       const rateText = draft.asset === "USDT"
         ? "Цена USDT принята за 1 USD (ориентир)"
         : `Средняя цена покупки по стакану: ${quote.price.toFixed(8)} USDT`;
-      await ctx.reply(`📊 ПРЕДВАРИТЕЛЬНЫЙ РАСЧЁТ\n\nОплата: ${amount} Stars\nКурс Stars: 1 Star = ${(quote.usdValue / amount).toFixed(4)} USD\nСтоимость: ≈ ${quote.usdValue.toFixed(4)} USD\n${rateText}\n\nОриентировочно к получению с маржой ${quote.markupPct}%: ${quote.amount} ${draft.asset}\n\nКуда зачислить ${draft.asset}?\n\nВажно: расчёт учитывает уровни ASK в стакане, комиссию taker xRocket и маржу сервиса. Изменение стакана может повлиять на фактическую сумму; итог подтверждается после конвертации.`,{reply_markup:keyboard});
+      await ctx.reply(`📊 ПРЕДВАРИТЕЛЬНЫЙ РАСЧЁТ\n\nОплата: ${amount} Stars\nКурс Stars: 1 Star = ${(quote.usdValue / amount).toFixed(4)} USD\nСтоимость: ≈ ${quote.usdValue.toFixed(4)} USD\n${rateText}\n\nОриентировочно к получению: ${quote.amount} ${draft.asset}\n\nКуда зачислить ${draft.asset}?\n\nВажно: это предварительная котировка. Итоговая сумма зависит от исполнения ордера на xRocket и подтверждается после поступления средств и конвертации Stars владельцем сервиса.`,{reply_markup:keyboard});
       return;
     }
     if(draft.stage==="address"){
