@@ -1,3 +1,89 @@
+import type { Bot } from "grammy";
+import type { AppContext } from "../types";
+
+type ApiResult<T> = { ok: boolean; result?: T; error?: { name?: string; code?: number } };
+
+async function callCryptoPay<T>(ctx: AppContext, method: string, params: Record<string, unknown> = {}): Promise<T> {
+  const token = ctx.env.CRYPTO_PAY_TOKEN;
+  if (!token) throw new Error("Не настроен CRYPTO_PAY_TOKEN в Cloudflare.");
+  const response = await fetch(`https://pay.crypt.bot/api/${method}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Crypto-Pay-API-Token": token },
+    body: JSON.stringify(params)
+  });
+  const data = await response.json() as ApiResult<T>;
+  if (!response.ok || !data.ok || data.result === undefined) {
+    throw new Error(`Crypto Pay: ${data.error?.name ?? response.statusText}`);
+  }
+  return data.result;
+}
+
+function args(ctx: AppContext): string[] {
+  return (typeof ctx.match === "string" ? ctx.match : "").trim().split(/\s+/).filter(Boolean);
+}
+function validAmount(s: string): boolean {
+  return /^\d+(?:\.\d{1,8})?$/.test(s) && Number(s) > 0 && Number.isFinite(Number(s));
+}
+function asset(s: string): string | null {
+  const value = s.toUpperCase();
+  return ["USDT","TON","BTC","ETH","LTC","BNB","TRX","USDC"].includes(value) ? value : null;
+}
+function internalAsset(s: string): string | null {
+  return s.toUpperCase() === "USD" ? "USD" : asset(s);
+}
+function isAdmin(ctx: AppContext): boolean {
+  return Boolean(ctx.from && String(ctx.from.id) === ctx.env.ADMIN_ID);
+}
+
+export function registerWalletHandlers(bot: Bot): void {
+  bot.command("wallet", async raw => {
+    const ctx = raw as AppContext;
+    if (ctx.chat?.type !== "private" || !ctx.from) return;
+    const rows = await ctx.env.DB.prepare(
+      "SELECT asset, amount FROM wallet_balances WHERE user_id=? AND amount > 0 ORDER BY asset"
+    ).bind(ctx.from.id).all<{asset:string;amount:string}>();
+    const body = rows.results.length
+      ? rows.results.map(r => `• ${r.asset}: ${r.amount}`).join("\n")
+      : "Баланс пока пуст.";
+    await ctx.reply(`👛 ТВОЙ БАЛАНС\nTelegram ID: ${ctx.from.id}\n\n${body}\n\nПополнение: /deposit USDT 10`);
+  });
+
+  bot.command("deposit", async raw => {
+    const ctx = raw as AppContext;
+    if (ctx.chat?.type !== "private" || !ctx.from) {
+      await ctx.reply("Пополнение доступно в личном чате с ботом.");
+      return;
+    }
+    const [assetText="", amount="", ...description] = args(ctx);
+    const coin = asset(assetText);
+    if (!coin || !validAmount(amount)) {
+      await ctx.reply("Формат: /deposit USDT 10\nДоступно: USDT, TON, BTC, ETH, LTC, BNB, TRX, USDC.");
+      return;
+    }
+    const payload = `deposit:${ctx.from.id}:${crypto.randomUUID()}`;
+    try {
+      const invoice = await callCryptoPay<{
+        invoice_id:number; pay_url:string; bot_invoice_url?:string; mini_app_invoice_url?:string;
+        asset?:string; amount?:string;
+      }>(ctx, "createInvoice", {
+        asset: coin, amount, description: description.join(" ").slice(0, 255) || "Пополнение внутреннего баланса",
+        payload, allow_comments: false, allow_anonymous: false
+      });
+      await ctx.env.DB.prepare(
+        "INSERT INTO crypto_deposits(invoice_id,user_id,asset,amount,payload,status) VALUES(?,?,?,?,?,'pending')"
+      ).bind(invoice.invoice_id, ctx.from.id, coin, amount, payload).run();
+      const link = invoice.bot_invoice_url || invoice.pay_url || invoice.mini_app_invoice_url;
+      if (!link) throw new Error("Провайдер не вернул ссылку на оплату.");
+      await ctx.reply(
+        `💳 СЧЁТ НА ПОПОЛНЕНИЕ\nСумма: ${amount} ${coin}\nПосле подтверждения платёж будет зачислен на твой внутренний баланс.\n\nОплатить: ${link}\n\nПроверить баланс: /wallet`,
+        { link_preview_options: { is_disabled: true } }
+      );
+    } catch (error) {
+      console.error("Deposit invoice error", error);
+      await ctx.reply(`Не удалось создать счёт: ${error instanceof Error ? error.message : "ошибка"}`);
+    }
+  });
+
   bot.command("sendcheck", async raw => {
     const ctx = raw as AppContext;
     if (ctx.chat?.type !== "private" || !ctx.from) return;
