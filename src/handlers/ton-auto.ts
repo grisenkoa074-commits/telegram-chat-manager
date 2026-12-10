@@ -490,10 +490,20 @@ async function processInternalExchangeOrders(env: Env, token: string): Promise<v
 
 export async function runTonAuto(env: Env): Promise<void> {
   await ensureTables(env);
-  const state = await env.DB.prepare("SELECT enabled,last_lt FROM ton_auto_state WHERE id=1").first<{enabled:number;last_lt:string}>();
+  let state = await env.DB.prepare("SELECT enabled,last_lt FROM ton_auto_state WHERE id=1").first<{enabled:number;last_lt:string}>();
   if (!env.XROCKET_MAINNET_API_TOKEN) return;
 
   await processWalletWithdrawals(env,env.XROCKET_MAINNET_API_TOKEN);
+  if (state?.enabled === 2) {
+    try {
+      const baselineLt = await getLatestLt(env.TONCENTER_API_KEY);
+      await env.DB.prepare("UPDATE ton_auto_state SET enabled=1,last_lt=?,updated_at=CURRENT_TIMESTAMP WHERE id=1 AND enabled=2").bind(baselineLt).run();
+      await notifyAdmin(env,"✅ Мониторинг TON успешно инициализирован. Начальная точка: "+baselineLt+". Теперь отслеживаются новые входящие переводы.");
+    } catch (error) {
+      console.error("TON monitor baseline initialization is still rate limited/unavailable",error);
+    }
+    return;
+  }
   if (!state?.enabled) return;
   await processExternalUsdtPayouts(env,env.XROCKET_MAINNET_API_TOKEN);
   const transactions = await getTonTransactions(state.last_lt, env.TONCENTER_API_KEY);
@@ -538,18 +548,22 @@ export function registerTonAutoHandlers(bot: Bot): void {
         await ctx.reply("Сначала добавь XROCKET_MAINNET_API_TOKEN в Cloudflare Workers → Settings → Variables and Secrets. Нужен именно Mainnet API-токен xRocket.");
         return;
       }
-      try {
-        const lastLt = await getLatestLt(ctx.env.TONCENTER_API_KEY);
-        await ctx.env.DB.prepare("UPDATE ton_auto_state SET enabled=1,last_lt=?,updated_at=CURRENT_TIMESTAMP WHERE id=1").bind(lastLt).run();
-        await ctx.reply("Автоматический мониторинг включён. Текущая история адреса зафиксирована как исходная точка; новые входящие TON будут автоматически конвертироваться в USDT.");
-      } catch (error) {
-        await ctx.reply("Не удалось включить мониторинг TON: " + String(error).slice(0,300));
+      const current = await ctx.env.DB.prepare("SELECT enabled,last_lt FROM ton_auto_state WHERE id=1").first<{enabled:number;last_lt:string}>();
+      if (current?.enabled === 1) {
+        await ctx.reply("Мониторинг TON уже включён. Повторный запуск не меняет начальную точку.");
+        return;
       }
+      if (current?.enabled === 2) {
+        await ctx.reply("Инициализация мониторинга уже ожидает ответа TON Center. Бот будет повторять запрос автоматически примерно раз в минуту. Пока не отправляй TON.");
+        return;
+      }
+      await ctx.env.DB.prepare("UPDATE ton_auto_state SET enabled=2,updated_at=CURRENT_TIMESTAMP WHERE id=1").run();
+      await ctx.reply("Запрос на включение принят. Получаю начальную точку мониторинга; TON Center сейчас может ограничивать запросы. Бот будет автоматически повторять попытку примерно раз в минуту. Мониторинг ещё не активен — не отправляй TON, пока бот не подтвердит включение.");
       return;
     }
     const state = await ctx.env.DB.prepare("SELECT enabled,last_lt FROM ton_auto_state WHERE id=1").first<{enabled:number;last_lt:string}>();
     const totals = await ctx.env.DB.prepare("SELECT COUNT(*) AS count, COALESCE(SUM(CAST(received_usdt AS REAL)),0) AS usdt FROM ton_auto_deposits WHERE status IN ('sold','partially_sold')").first<{count:number;usdt:number}>();
-    await ctx.reply("TON auto: " + (state?.enabled ? "ВКЛЮЧЁН" : "выключен") +
+    await ctx.reply("TON auto: " + (state?.enabled === 1 ? "ВКЛЮЧЁН" : state?.enabled === 2 ? "ОЖИДАЕТ ИНИЦИАЛИЗАЦИИ" : "выключен") +
       "\nАдрес: " + TON_ADDRESS +
       "\nMainnet-токен: " + (ctx.env.XROCKET_MAINNET_API_TOKEN ? "настроен" : "не настроен") +
       "\nУспешных/частичных обменов: " + (totals?.count ?? 0) +
