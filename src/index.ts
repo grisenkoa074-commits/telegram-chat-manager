@@ -5,6 +5,7 @@ import { registerBusinessHandlers } from "./handlers/business";
 import { registerAdminHandlers } from "./handlers/admin";
 import { registerPaymentHandlers } from "./handlers/payments";
 import { registerCryptoPayHandlers } from "./handlers/crypto-pay";
+import { registerWalletHandlers } from "./handlers/wallet";
 
 const ALLOWED_UPDATES = [
   "message",
@@ -25,9 +26,23 @@ async function createBot(env: Env, executionCtx: ExecutionContext): Promise<Bot>
   });
   registerPaymentHandlers(bot);
   registerCryptoPayHandlers(bot);
+  registerWalletHandlers(bot);
   registerAdminHandlers(bot);
   registerBusinessHandlers(bot);
   return bot;
+}
+
+async function verifyCryptoPaySignature(body: string, signature: string | null, token: string): Promise<boolean> {
+  if (!signature) return false;
+  const encoder = new TextEncoder();
+  const secret = await crypto.subtle.digest("SHA-256", encoder.encode(token));
+  const key = await crypto.subtle.importKey("raw", secret, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const digest = await crypto.subtle.sign("HMAC", key, encoder.encode(body));
+  const expected = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+  if (expected.length !== signature.length) return false;
+  let diff = 0;
+  for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ signature.toLowerCase().charCodeAt(i);
+  return diff === 0;
 }
 
 function json(data: unknown, status = 200): Response {
@@ -146,6 +161,41 @@ export default {
       });
       const webhookInfo = await bot.api.getWebhookInfo();
       return json({ ok: true, webhook: webhookUrl, webhookInfo });
+    }
+
+    if (url.pathname === "/crypto-pay/webhook" && request.method === "POST") {
+      if (!env.CRYPTO_PAY_TOKEN) return json({ error: "Crypto Pay is not configured" }, 503);
+      const body = await request.text();
+      const valid = await verifyCryptoPaySignature(body, request.headers.get("crypto-pay-api-signature"), env.CRYPTO_PAY_TOKEN);
+      if (!valid) return json({ error: "Invalid signature" }, 401);
+      try {
+        const update = JSON.parse(body) as {
+          update_type?: string;
+          payload?: { invoice_id?: number; status?: string; asset?: string; amount?: string; paid_asset?: string; paid_amount?: string };
+        };
+        const invoice = update.payload;
+        if (update.update_type !== "invoice_paid" || invoice?.status !== "paid" || !Number.isInteger(invoice.invoice_id)) {
+          return json({ ok: true, ignored: true });
+        }
+        const paidAsset = invoice.paid_asset || invoice.asset;
+        const paidAmount = invoice.paid_amount || invoice.amount;
+        if (!paidAsset || !paidAmount || !/^\\d+(?:\\.\\d+)?$/.test(paidAmount)) {
+          return json({ error: "Invalid paid invoice payload" }, 400);
+        }
+        const invoiceId = invoice.invoice_id as number;
+        await env.DB.batch([
+          env.DB.prepare("UPDATE crypto_deposits SET status='paid',paid_asset=?,paid_amount=?,paid_at=CURRENT_TIMESTAMP WHERE invoice_id=? AND status='pending'")
+            .bind(paidAsset, paidAmount, invoiceId),
+          env.DB.prepare("INSERT INTO wallet_ledger(user_id,asset,amount,entry_type,reference_id) SELECT user_id,?,?,'deposit',CAST(invoice_id AS TEXT) FROM crypto_deposits WHERE invoice_id=? AND status='paid' AND paid_at=CURRENT_TIMESTAMP AND changes()=1")
+            .bind(paidAsset, paidAmount, invoiceId),
+          env.DB.prepare("INSERT INTO wallet_balances(user_id,asset,amount) SELECT user_id,asset,amount FROM wallet_ledger WHERE entry_type='deposit' AND reference_id=? AND changes()=1 ON CONFLICT(user_id,asset) DO UPDATE SET amount=CAST(wallet_balances.amount AS REAL)+CAST(excluded.amount AS REAL),updated_at=CURRENT_TIMESTAMP")
+            .bind(String(invoiceId))
+        ]);
+        return json({ ok: true });
+      } catch (error) {
+        console.error("Crypto Pay webhook processing failed", error);
+        return json({ error: "Webhook processing failed" }, 500);
+      }
     }
 
     if (url.pathname === "/webhook" && request.method === "POST") {
