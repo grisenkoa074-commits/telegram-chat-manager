@@ -210,7 +210,7 @@ export function registerExchangeHandlers(bot: Bot): void {
     const rows=await ctx.env.DB.prepare("SELECT order_id,asset,stars_amount,destination,status,payout_amount,quoted_amount,payout_status,payout_error,payout_tx_hash,created_at FROM exchange_orders WHERE user_id=? ORDER BY created_at DESC LIMIT 10")
       .bind(ctx.from.id).all<{order_id:string;asset:string;stars_amount:number;destination:string;status:string;payout_amount:string|null;quoted_amount:string|null;payout_status:string|null;payout_error:string|null;payout_tx_hash:string|null;created_at:string}>();
     if(!rows.results.length){await ctx.reply("У тебя пока нет заявок на обмен. Создать: /exchange");return;}
-    const labels:Record<string,string>={pending_payment:"ожидает оплаты",paid_waiting_conversion:"🧊 заморожено — ожидает покупки на xRocket",completed:"завершена",invoice_error:"ошибка создания счёта"};
+    const labels:Record<string,string>={pending_payment:"ожидает оплаты",paid_waiting_conversion:"🧊 оплачена — ожидает конвертации/выплаты",completed:"завершена",invoice_error:"ошибка создания счёта"};
     await ctx.reply("📋 ТВОИ ЗАЯВКИ\n\n"+rows.results.map(r=>`#${r.order_id.slice(0,8)} · ${r.stars_amount} Stars → ${r.asset}\nПолучение: ${r.destination==="internal"?"внутренний баланс":"внешний кошелёк"}\nОриентир: ${r.quoted_amount??'уточняется'} ${r.asset}\nСтатус: ${labels[r.status]??r.status}${r.payout_status?"\nВыплата: "+r.payout_status:""}${r.payout_error?"\nПричина: "+r.payout_error:""}${r.payout_amount?"\nСумма выплаты: "+r.payout_amount+" "+r.asset:""}${r.payout_tx_hash?"\nХэш: "+r.payout_tx_hash:""}`).join("\n\n"));
   });
 
@@ -220,7 +220,7 @@ export function registerExchangeHandlers(bot: Bot): void {
     const rows=await ctx.env.DB.prepare("SELECT order_id,user_id,asset,stars_amount,destination,address,quoted_amount,markup_pct,status,payout_status,payout_error,payout_tx_hash,created_at FROM exchange_orders WHERE status IN ('paid_waiting_conversion','pending_payment') ORDER BY created_at ASC LIMIT 30")
       .all<{order_id:string;user_id:number;asset:string;stars_amount:number;destination:string;address:string|null;quoted_amount:string|null;markup_pct:string|null;status:string;payout_status:string|null;payout_error:string|null;payout_tx_hash:string|null;created_at:string}>();
     if(!rows.results.length){await ctx.reply("Активных заявок на обмен нет.");return;}
-    await ctx.reply("🔄 ЗАЯВКИ НА ОБМЕН\n\n"+rows.results.map(r=>[`#${r.order_id.slice(0,8)} · ${r.status}`,`Пользователь: ${r.user_id}`,`Оплачено: ${r.stars_amount} Stars → ${r.asset}`,`Расчёт: ${r.quoted_amount??'не сохранён'} ${r.asset} (маржа ${r.markup_pct??'—'}%)`,`Получение: ${r.destination==="internal"?"внутренний баланс":"внешний кошелёк"}`,r.address?`Адрес: ${r.address}`:"",r.destination==="external"&&r.asset==="USDT"?`Автовыплата: ${r.payout_status??"ожидает обработки"}${r.payout_error?" · "+r.payout_error:""}${r.payout_tx_hash?" · TX "+r.payout_tx_hash:""}`:`Завершить вручную: /exchangecomplete ${r.order_id.slice(0,8)} СУММА`].filter(Boolean).join("\n")).join("\n\n"));
+    await ctx.reply("🔄 ЗАЯВКИ НА ОБМЕН\n\n"+rows.results.map(r=>[`#${r.order_id.slice(0,8)} · ${r.status}`,`Пользователь: ${r.user_id}`,`Оплачено: ${r.stars_amount} Stars → ${r.asset}`,`Расчёт: ${r.quoted_amount??'не сохранён'} ${r.asset} (маржа ${r.markup_pct??'—'}%)`,`Получение: ${r.destination==="internal"?"внутренний баланс":"внешний кошелёк"}`,r.address?`Адрес: ${r.address}`:"",r.status==="pending_payment"?"Ожидает оплаты":r.destination==="external"&&r.asset==="USDT"?`Автовыплата: ${r.payout_status??"ожидает обработки"}${r.payout_error?" · "+r.payout_error:""}${r.payout_tx_hash?" · TX "+r.payout_tx_hash:""}`:`Завершить вручную: /exchangecomplete ${r.order_id.slice(0,8)} СУММА`].filter(Boolean).join("\n")).join("\n\n"));
   });
 
   bot.command("exchangecomplete",async raw=>{
@@ -234,6 +234,7 @@ export function registerExchangeHandlers(bot: Bot): void {
     const order=await ctx.env.DB.prepare("SELECT order_id,user_id,asset,destination,status FROM exchange_orders WHERE substr(order_id,1,8)=? COLLATE NOCASE")
       .bind(shortId).first<{order_id:string;user_id:number;asset:string;destination:string;status:string}>();
     if(!order||order.status!=="paid_waiting_conversion"){await ctx.reply("Оплаченная активная заявка с таким ID не найдена.");return;}
+    if(order.destination==="external"&&order.asset==="USDT"){await ctx.reply("Эта заявка обрабатывается автоматически. Не закрывай её вручную. Проверить состояние: /myexchanges.");return;}
     let updatedChanges=0;
     if(order.destination==="internal"){
       const results=await ctx.env.DB.batch([
