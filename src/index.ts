@@ -102,7 +102,7 @@ export default {
   async fetch(request: Request, env: Env, executionCtx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
 
-    if (url.pathname === "/app" || url.pathname.startsWith("/api/wallet") || url.pathname === "/api/deposit" || url.pathname === "/api/deposit-stars") {
+    if (url.pathname === "/app" || url.pathname.startsWith("/api/wallet") || ["/api/deposit", "/api/deposit-stars", "/api/withdraw", "/api/withdrawals", "/api/address-book", "/api/address-book/save", "/api/address-book/delete", "/api/check"].includes(url.pathname)) {
       return handleWalletAppRequest(request, env);
     }
 
