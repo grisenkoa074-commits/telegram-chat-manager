@@ -85,8 +85,6 @@ async function showMenu(ctx: AppContext): Promise<void> {
   if (isRoot(ctx)) text.push(
     "",
     "👑 КОМАНДЫ АДМИНИСТРАТОРА",
-    "/invite TELEGRAM_ID — пригласить пользователя",
-    "/users — список приглашённых",
     "/revoke TELEGRAM_ID — закрыть доступ",
     "/check ВАЛЮТА СУММА — создать крипточек",
     "/balance — баланс Crypto Pay",
@@ -226,7 +224,7 @@ export function registerAdminHandlers(bot: Bot): void {
           throw new Error("Неизвестный шаг. Открой /settings заново.");
       }
       await setAdminState(ctx.env, ownerId, null);
-      await ctx.reply("Сохранено.", { reply_markup: menu() });
+      await ctx.reply("Сохранено.", { reply_markup: settingsMenu() });
     } catch (error) {
       await ctx.reply(`Не удалось сохранить: ${String(error)}\nПопробуй ещё раз или отправь /settings.`);
     }
