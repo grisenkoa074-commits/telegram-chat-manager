@@ -38,7 +38,8 @@ async function getExchangeQuote(ctx: AppContext, asset: ExchangeAsset, stars: nu
   const data = await bookResponse.json() as OrderBookResponse;
   const asks = data.asks ?? data.result?.asks ?? [];
   if (!asks.length) return null;
-  const tradeBudget = spendableUsd / (1 + takerFee);\n  let remainingUsd = tradeBudget, received = 0, totalCost = 0;
+  const tradeBudget = spendableUsd / (1 + takerFee);
+  let remainingUsd = tradeBudget, received = 0, totalCost = 0;
   for (const [priceText, sizeText] of asks) {
     const price = Number(priceText), size = Number(sizeText);
     if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(size) || size <= 0) continue;
