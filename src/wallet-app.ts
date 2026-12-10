@@ -93,10 +93,31 @@ async function cryptoPay<T>(env:Env,method:string,params:Record<string,unknown>)
 export async function handleWalletAppRequest(request:Request,env:Env):Promise<Response>{
   const url=new URL(request.url);
   if(url.pathname==="/app"&&request.method==="GET")return new Response(html,{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store"}});
-  if(!["/api/wallet","/api/deposit","/api/deposit-stars","/api/withdraw","/api/withdrawals"].includes(url.pathname))return json({error:"Not found"},404);
+  if(!["/api/wallet","/api/deposit","/api/deposit-stars","/api/withdraw","/api/withdrawals","/api/address-book","/api/address-book/save","/api/address-book/delete"].includes(url.pathname))return json({error:"Not found"},404);
   if(request.method!=="POST")return json({error:"Method not allowed"},405);
   const userId=await authorizedUser(request,env);
   if(!userId)return json({error:"Не удалось проверить Telegram. Откройте Mini App из меню бота."},401);
+  if(url.pathname==="/api/address-book"){
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS wallet_addresses (id TEXT PRIMARY KEY,user_id INTEGER NOT NULL,label TEXT NOT NULL,asset TEXT NOT NULL,network TEXT NOT NULL,address TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(user_id,asset,network,address))").run();
+    const rows=await env.DB.prepare("SELECT id,label,asset,network,address FROM wallet_addresses WHERE user_id=? ORDER BY created_at DESC LIMIT 50").bind(userId).all<{id:string;label:string;asset:string;network:string;address:string}>();
+    return json({addresses:rows.results});
+  }
+  if(url.pathname==="/api/address-book/save"){
+    try{
+      const body=await request.json() as {label?:string;asset?:string;network?:string;address?:string};
+      const label=String(body.label||"").trim().slice(0,40),asset=String(body.asset||"").toUpperCase(),network=String(body.network||"").toUpperCase(),address=String(body.address||"").trim();
+      if(!label||!["USDT","TON"].includes(asset)||network!=="TON"||!/^(?:[EU]Q[A-Za-z0-9_-]{46}|0:[0-9a-fA-F]{64})$/.test(address))return json({error:"Проверьте название, актив и TON-адрес."},400);
+      await env.DB.prepare("CREATE TABLE IF NOT EXISTS wallet_addresses (id TEXT PRIMARY KEY,user_id INTEGER NOT NULL,label TEXT NOT NULL,asset TEXT NOT NULL,network TEXT NOT NULL,address TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(user_id,asset,network,address))").run();
+      const id=crypto.randomUUID();
+      await env.DB.prepare("INSERT INTO wallet_addresses(id,user_id,label,asset,network,address) VALUES(?,?,?,?,?,?) ON CONFLICT(user_id,asset,network,address) DO UPDATE SET label=excluded.label").bind(id,userId,label,asset,network,address).run();
+      return json({ok:true});
+    }catch(e){return json({error:e instanceof Error?e.message:"Не удалось сохранить адрес."},500);}
+  }
+  if(url.pathname==="/api/address-book/delete"){
+    const body=await request.json() as {id?:string};
+    await env.DB.prepare("DELETE FROM wallet_addresses WHERE id=? AND user_id=?").bind(String(body.id||""),userId).run();
+    return json({ok:true});
+  }
   if(url.pathname==="/api/withdrawals"){
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS wallet_withdrawals (withdrawal_id TEXT PRIMARY KEY,user_id INTEGER NOT NULL,asset TEXT NOT NULL,network TEXT NOT NULL,address TEXT NOT NULL,amount TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'queued',client_withdrawal_id TEXT NOT NULL UNIQUE,xrocket_withdrawal_id TEXT,tx_hash TEXT,error TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,completed_at TEXT)").run();
     const rows=await env.DB.prepare("SELECT amount,status,tx_hash FROM wallet_withdrawals WHERE user_id=? ORDER BY created_at DESC LIMIT 20").bind(userId).all<{amount:string;status:string;tx_hash:string|null}>();
