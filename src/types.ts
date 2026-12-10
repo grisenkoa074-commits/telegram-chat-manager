@@ -4,14 +4,11 @@ export interface Env {
   DB: D1Database;
   BOT_TOKEN: string;
   ADMIN_ID: string;
-  OPENAI_API_KEY: string;
   WEBHOOK_SECRET: string;
   CRYPTO_PAY_TOKEN?: string;
   XROCKET_API_TOKEN?: string;
   XROCKET_MAINNET_API_TOKEN?: string;
   TONCENTER_API_KEY?: string;
-  OPENAI_BASE_URL?: string;
-  OPENAI_MODEL?: string;
   LEADS_CHAT_ID?: string;
 }
 
@@ -42,13 +39,6 @@ export interface StoredMessage {
 }
 
 export interface AppSettings {
-  ai_enabled: boolean;
-  system_prompt: string;
-  work_start: string;
-  work_end: string;
-  timezone: string;
-  schedule_mode: "away" | "ai";
-  away_message: string;
   notify_edits: boolean;
   notify_deletes: boolean;
   leads_chat_id: string;

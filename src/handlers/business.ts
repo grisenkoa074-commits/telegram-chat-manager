@@ -1,8 +1,6 @@
 import type { Bot } from "grammy";
 import type { AppContext } from "../types";
-import { findTemplate, getConnection, getHistory, getMessage, getSettings, hasPremiumAccess, isAuthorizedUser, isPaused, saveConnection, saveLead, saveMessage, setPaused, updateMessageText, deletedMessages } from "../db/queries";
-import { generateReply } from "../services/ai";
-import { isWorkingTime } from "../services/schedule";
+import { findTemplate, getConnection, getHistory, getMessage, getSettings, hasPremiumAccess, isAuthorizedUser, saveConnection, saveLead, saveMessage, updateMessageText, deletedMessages } from "../db/queries";
 
 function textOf(message: Record<string, any>): string {
   if (message.contact) {
@@ -48,33 +46,6 @@ async function forwardLead(ctx: AppContext, ownerId: number, connectionId: strin
   catch (error) { console.error("Lead forwarding failed", error); }
 }
 
-async function runAi(ctx: AppContext, ownerId: number, connectionId: string, chatId: number, ownerChatId: number, customerName: string, username: string, latestText: string): Promise<void> {
-  try {
-    await ctx.api.raw.sendChatAction({
-      chat_id: chatId, action: "typing", business_connection_id: connectionId
-    });
-    const settings = await getSettings(ctx.env, ownerId);
-    const history = await getHistory(ctx.env, connectionId, chatId);
-    const result = await generateReply(ctx.env, settings, history, latestText);
-    if (!result.reply.trim()) return;
-
-    const sent = await ctx.api.raw.sendMessage({
-      chat_id: chatId, text: result.reply, business_connection_id: connectionId
-    });
-    await saveMessage(ctx.env, {
-      connectionId, chatId, messageId: sent.message_id, direction: "out",
-      text: result.reply, senderName: "AI manager"
-    });
-
-    if (result.isLead) {
-      await forwardLead(ctx, ownerId, connectionId, chatId, customerName, username, result.leadSummary);
-    }
-  } catch (error) {
-    console.error("AI processing failed", error);
-    await notifyOwner(ctx, ownerChatId, `Не удалось обработать сообщение клиента ${chatId}: ${String(error).slice(0, 700)}`);
-  }
-}
-
 export function registerBusinessHandlers(bot: Bot): void {
   bot.on("business_connection", async rawCtx => {
     const ctx = rawCtx as AppContext;
@@ -85,10 +56,7 @@ export function registerBusinessHandlers(bot: Bot): void {
       enabled: c.is_enabled, rights: c.rights
     });
     const status = c.is_enabled ? "подключён" : "отключён";
-    const premium = await hasPremiumAccess(ctx.env,c.user.id);
-    await notifyOwner(ctx, c.user_chat_id, premium
-      ? `Telegram Business ${status}. Полный доступ активирован.`
-      : `Telegram Business ${status}. ИИ-менеджер и мониторинг удалённых/изменённых сообщений доступны после разовой оплаты 50 ⭐. Напиши боту /premium.`);
+    await notifyOwner(ctx, c.user_chat_id, `Telegram Business ${status}. История сообщений, шаблоны и уведомления об изменениях/удалениях доступны в настройках бота.`);
   });
 
   bot.on("business_message", async rawCtx => {
@@ -109,41 +77,6 @@ export function registerBusinessHandlers(bot: Bot): void {
 
     if (isOwner) {
       const command = incomingText.trim();
-      if (command === "/stop_ai") {
-        await setPaused(ctx.env, connectionId, message.chat.id, true);
-        await notifyOwner(ctx, connection.user_chat_id, "ИИ поставлен на паузу для этого чата.");
-        return;
-      }
-      if (command === "/start_ai") {
-        await setPaused(ctx.env, connectionId, message.chat.id, false);
-        await notifyOwner(ctx, connection.user_chat_id, "ИИ снова включён для этого чата.");
-        return;
-      }
-      if (command === "/ai_status") {
-        try { await ctx.api.raw.deleteBusinessMessages({ business_connection_id: connectionId, message_ids: [message.message_id] }); }
-        catch (error) { console.warn("Could not hide AI status command from customer chat", error); }
-        const settings = await getSettings(ctx.env, connection.owner_user_id);
-        const premium = await hasPremiumAccess(ctx.env, connection.owner_user_id);
-        const paused = await isPaused(ctx.env, connectionId, message.chat.id);
-        const working = isWorkingTime(new Date(), {
-          start: settings.work_start, end: settings.work_end, timezone: settings.timezone
-        });
-        const status = [
-          "🤖 ДИАГНОСТИКА ИИ В ЭТОМ ЧАТЕ",
-          `Business-подключение: ${connection.is_enabled ? "активно" : "отключено"}`,
-          `Глобальный ИИ: ${settings.ai_enabled ? "включён" : "выключен"}`,
-          `Пауза чата: ${paused ? "включена" : "нет"}`,
-          `Premium: ${premium ? "активен" : "не активирован"}`,
-          `OpenAI API key: ${ctx.env.OPENAI_API_KEY ? "настроен" : "НЕ НАСТРОЕН"}`,
-          `Модель: ${ctx.env.OPENAI_MODEL || "gpt-4o-mini"}`,
-          `Рабочее время: ${working ? "сейчас" : "сейчас вне графика"} (${settings.work_start}–${settings.work_end}, ${settings.timezone})`,
-          `Режим вне графика: ${settings.schedule_mode === "ai" ? "ИИ отвечает" : "автоответ вместо ИИ"}`,
-          "",
-          "Для снятия паузы: /start_ai. Для паузы: /stop_ai."
-        ].join(String.fromCharCode(10));
-        await notifyOwner(ctx, connection.user_chat_id, status);
-        return;
-      }
       if (command === "/lead") {
         const history = await getHistory(ctx.env, connectionId, message.chat.id);
         const summary = history.map(m => `${m.direction === "in" ? "Клиент" : "Менеджер"}: ${m.text}`).join("\n").slice(-2500);
@@ -186,35 +119,7 @@ export function registerBusinessHandlers(bot: Bot): void {
       direction: "in", text: incomingText, media
     });
 
-    if (!await hasPremiumAccess(ctx.env,connection.owner_user_id)) return;
-    const settings = await getSettings(ctx.env, connection.owner_user_id);
-    if (!settings.ai_enabled || await isPaused(ctx.env, connectionId, message.chat.id)) return;
-
-    const working = isWorkingTime(new Date(), {
-      start: settings.work_start, end: settings.work_end, timezone: settings.timezone
-    });
-    if (!working && settings.schedule_mode === "away") {
-      const prior = await ctx.env.DB.prepare(`
-        SELECT message_id FROM messages WHERE business_connection_id=? AND chat_id=? AND direction='out'
-          AND text=? AND created_at >= datetime('now','-12 hours') LIMIT 1
-      `).bind(connectionId,message.chat.id,settings.away_message).first();
-      if (!prior) {
-        const sent = await ctx.api.raw.sendMessage({
-          chat_id: message.chat.id, text: settings.away_message, business_connection_id: connectionId
-        });
-        await saveMessage(ctx.env, {
-          connectionId, chatId: message.chat.id, messageId: sent.message_id,
-          direction: "out", text: settings.away_message, senderName: "Auto reply"
-        });
-      }
-      return;
-    }
-
-    const customerName = [sender?.first_name, sender?.last_name].filter(Boolean).join(" ") || "Клиент";
-    ctx.executionCtx.waitUntil(runAi(
-      ctx, connection.owner_user_id, connectionId, message.chat.id, connection.user_chat_id,
-      customerName, sender?.username ?? "", incomingText || "[медиа-сообщение]"
-    ));
+    // История Business-чата сохраняется; автоматические ответы отключены.
   });
 
   bot.on("edited_business_message", async rawCtx => {
@@ -237,9 +142,8 @@ export function registerBusinessHandlers(bot: Bot): void {
         media: mediaOf(message as unknown as Record<string, any>)
       });
     }
-    const premium = await hasPremiumAccess(ctx.env,connection.owner_user_id);
     const settings = await getSettings(ctx.env, connection.owner_user_id);
-    if (premium && settings.notify_edits && old) {
+    if (settings.notify_edits && old) {
       const who = old.sender_name || old.username || `ID ${old.sender_id ?? "?"}`;
       await notifyOwner(ctx, connection.user_chat_id,
         `Пользователь ${who} изменил сообщение.\nБыло: ${old.text || "[медиа]"}\nСтало: ${nextText || "[медиа]"}`);
@@ -252,7 +156,6 @@ export function registerBusinessHandlers(bot: Bot): void {
     if (!deleted) return;
     const connection = await getConnection(ctx.env, deleted.business_connection_id);
     if (!connection) return;
-    if (!await hasPremiumAccess(ctx.env,connection.owner_user_id)) return;
     const rows = await deletedMessages(ctx.env, deleted.business_connection_id, deleted.chat.id, deleted.message_ids);
     const settings = await getSettings(ctx.env, connection.owner_user_id);
     if (!settings.notify_deletes || !rows.length) return;

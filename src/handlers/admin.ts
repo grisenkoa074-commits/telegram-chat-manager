@@ -18,12 +18,6 @@ function settingsMenu() {
   return new InlineKeyboard()
     .webApp("👛 Открыть кошелёк", "https://telegram-chat-manager-bot.grisenkoa074.workers.dev/app").row()
     .text("⬅️ Главное меню", "home").row()
-    .text("🤖 ИИ: вкл/выкл", "toggle:ai").row()
-    .text("✍️ Системный промпт", "input:prompt").row()
-    .text("🕘 Рабочие часы", "input:hours")
-    .text("🌍 Часовой пояс", "input:timezone").row()
-    .text("🌙 Автоответ", "input:away")
-    .text("Режим вне графика", "toggle:schedule").row()
     .text("➕ Добавить шаблон", "input:template")
     .text("📋 Список шаблонов", "templates:list").row()
     .text("📝 Уведомления", "toggle:notifications").row()
@@ -35,7 +29,6 @@ function settingsMenu() {
 function homeMenu() {
   return new InlineKeyboard()
     .webApp("👛 Открыть кошелёк", "https://telegram-chat-manager-bot.grisenkoa074.workers.dev/app").row()
-    .text("⭐ Полный доступ — 50 Stars навсегда", "premium:buy").row()
     .text("⚙️ Настройки", "open:settings");
 }
 
@@ -46,7 +39,7 @@ async function showHome(ctx: AppContext): Promise<void> {
     "",
     "Кошелёк, платежи и инструменты для Telegram Business — в одном месте.",
     "",
-    premium ? "⭐ Полный доступ активирован навсегда." : "🔒 Бесплатно: базовый кошелёк. Полный доступ к ИИ и мониторингу сообщений — 50 Stars один раз, навсегда.",
+    "История Telegram Business, шаблоны и уведомления об изменениях сообщений.",
     "",
     "Выбери нужный раздел ниже."
   ].join("\n");
@@ -58,11 +51,8 @@ async function showMenu(ctx: AppContext): Promise<void> {
   const premium = await hasPremiumAccess(ctx.env,ctx.from!.id);
   const text = [
     "⚙️ НАСТРОЙКИ СЕРВИСА",
-    premium ? "⭐ Полный доступ: активирован навсегда" : "🔒 Платные функции закрыты — полный доступ 50 ⭐ навсегда",
+    "Автоматические ответы отключены.",
     "",
-    `ИИ-менеджер: ${s.ai_enabled ? "ВКЛ" : "ВЫКЛ"}`,
-    `График: ${s.work_start}–${s.work_end} (${s.timezone})`,
-    `Вне графика: ${s.schedule_mode === "away" ? "автоответ" : "ИИ-менеджер"}`,
     `Уведомления об изменениях: ${s.notify_edits ? "ВКЛ" : "ВЫКЛ"}`,
     `Уведомления об удалениях: ${s.notify_deletes ? "ВКЛ" : "ВЫКЛ"}`,
     `Чат заявок: ${s.leads_chat_id || "не задан"}`
@@ -72,13 +62,10 @@ async function showMenu(ctx: AppContext): Promise<void> {
     "📚 ДОСТУПНЫЕ КОМАНДЫ",
     "/start — открыть главное меню",
     "/settings — настройки бота",
-    "/premium — купить полный доступ навсегда за 50 Stars",
     "/invoice ВАЛЮТА СУММА [описание] — криптоссылка",
     "/template_delete !команда — удалить шаблон",
     "",
     "💬 КОМАНДЫ В BUSINESS-ЧАТЕ",
-    "/stop_ai — поставить ИИ на паузу в этом чате",
-    "/start_ai — снова включить ИИ",
     "/lead — отправить историю чата в чат заявок",
     "!название — отправить сохранённый шаблон"
   );
@@ -120,16 +107,6 @@ export function registerAdminHandlers(bot: Bot): void {
     if (data === "home") { await showHome(ctx); return; }
     if (data === "open:settings") { await showMenu(ctx); return; }
 
-    if (data === "toggle:ai") {
-      const s = await getSettings(ctx.env, ownerId);
-      await setSetting(ctx.env, ownerId, "ai_enabled", String(!s.ai_enabled));
-      await showMenu(ctx); return;
-    }
-    if (data === "toggle:schedule") {
-      const s = await getSettings(ctx.env, ownerId);
-      await setSetting(ctx.env, ownerId, "schedule_mode", s.schedule_mode === "away" ? "ai" : "away");
-      await showMenu(ctx); return;
-    }
     if (data === "toggle:notifications") {
       const s = await getSettings(ctx.env, ownerId);
       const next = !(s.notify_edits && s.notify_deletes);
@@ -145,10 +122,6 @@ export function registerAdminHandlers(bot: Bot): void {
     }
 
     const prompts: Record<string, {state:string;message:string}> = {
-      "input:prompt": {state:"prompt",message:"Отправь новый системный промпт."},
-      "input:hours": {state:"hours",message:"Отправь часы в формате 09:00-19:00."},
-      "input:timezone": {state:"timezone",message:"Отправь IANA timezone, например Europe/Berlin."},
-      "input:away": {state:"away",message:"Отправь текст автоответа."},
       "input:leads": {state:"leads",message:"Отправь ID группы менеджеров (например -1001234567890)."},
       "input:template": {state:"template_command",message:"Отправь команду шаблона, например !оплата. Следующим сообщением отправь текст или фото/документ с подписью."}
     };
@@ -181,25 +154,6 @@ export function registerAdminHandlers(bot: Bot): void {
 
     try {
       switch (state.state) {
-        case "prompt":
-          if (!text.trim()) throw new Error("Промпт не должен быть пустым.");
-          await setSetting(ctx.env, ownerId, "system_prompt", text.slice(0,12000));
-          break;
-        case "hours": {
-          const match = /^(\d{2}:\d{2})\s*[-–]\s*(\d{2}:\d{2})$/.exec(text.trim());
-          if (!match) throw new Error("Нужен формат 09:00-19:00.");
-          await setSetting(ctx.env, ownerId, "work_start", match[1]);
-          await setSetting(ctx.env, ownerId, "work_end", match[2]);
-          break;
-        }
-        case "timezone":
-          new Intl.DateTimeFormat("en-US", {timeZone:text.trim()});
-          await setSetting(ctx.env, ownerId, "timezone", text.trim());
-          break;
-        case "away":
-          if (!text.trim()) throw new Error("Текст не должен быть пустым.");
-          await setSetting(ctx.env, ownerId, "away_message", text.slice(0,4000));
-          break;
         case "leads":
           if (!/^-?\d+$/.test(text.trim())) throw new Error("ID должен быть числом.");
           await setSetting(ctx.env, ownerId, "leads_chat_id", text.trim());

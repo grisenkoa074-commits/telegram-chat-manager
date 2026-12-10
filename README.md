@@ -1,15 +1,14 @@
 # Telegram Chat Manager — Cloudflare Workers
 
-TypeScript Telegram Business AI CRM на Cloudflare Workers, grammY и D1. Telegram updates забираются через scheduled polling (Cron Trigger) примерно раз в минуту; входящий webhook не используется.
+TypeScript Telegram Business CRM на Cloudflare Workers, grammY и D1. Telegram updates забираются через scheduled polling (Cron Trigger) примерно раз в минуту; входящий webhook не используется.
 
 ## Возможности
 
 - Telegram Business: `business_connection`, `business_message`, `edited_business_message`, `deleted_business_messages`.
-- D1: подключения, история сообщений, пауза ИИ по чату, изолированные настройки и шаблоны каждого пользователя, приглашения, состояние админ-панели, дедупликация обновлений и лиды.
-- OpenAI-compatible Chat Completions.
-- Фоновая генерация ответов через Cloudflare `executionCtx.waitUntil()`.
-- Часы работы и IANA timezone.
-- Команды владельца в бизнес-чате: `/stop_ai`, `/start_ai`, `/lead`, `!оплата` или `/info`.
+- D1: подключения, история сообщений, изолированные настройки и шаблоны каждого пользователя, приглашения, состояние админ-панели, дедупликация обновлений и лиды.
+- Сохранение истории Business-чатов, уведомления об изменённых/удалённых сообщениях.
+- Команды владельца в бизнес-чате: `/lead`, `!оплата` или `/info`.
+- Автоматические ответы отключены.
 - Персональная панель: `/start`, `/settings`.
 - Управление доступом: `/invite TELEGRAM_ID`, `/users`, `/revoke TELEGRAM_ID`.
 
@@ -30,9 +29,8 @@ Cloudflare Worker не поддерживает постоянно работа�
 
 - `BOT_TOKEN`
 - `ADMIN_ID`
-- `OPENAI_API_KEY`
 
-Обычные переменные `OPENAI_BASE_URL` и `OPENAI_MODEL` уже заданы в `wrangler.toml`.
+
 
 ## 3. База данных и деплой
 
@@ -74,5 +72,4 @@ Cron запускается не мгновенно после деплоя. П�
 - Не запускай старый Python polling bot одновременно с этим Worker: оба процесса будут конкурировать за `getUpdates`.
 - Cron polling даёт задержку до минуты и не заменяет непрерывный серверный long polling для сценариев с минимальной задержкой.
 - При обработке обновлений используется D1 таблица `webhook_updates` для дедупликации и восстановления offset.
-- Медиа в AI-контексте передаётся как маркер; OCR/vision и скачивание файлов не включены.
 - Для production добавь rate limiting, мониторинг логов, D1 backups и версионируемые migrations. Проведи отдельный аудит multi-tenant isolation перед использованием с реальными клиентскими данными.

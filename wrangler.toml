@@ -4,10 +4,6 @@ compatibility_date = "2026-12-09"
 compatibility_flags = ["nodejs_compat"]
 workers_dev = true
 
-[vars]
-OPENAI_BASE_URL = "https://api.openai.com"
-OPENAI_MODEL = "gpt-4o-mini"
-
 [[d1_databases]]
 binding = "DB"
 database_name = "telegram-chat-manager"

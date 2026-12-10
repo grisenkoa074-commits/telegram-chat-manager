@@ -13,7 +13,7 @@ export function registerPaymentHandlers(bot: Bot): void {
       await ctx.reply("⭐ Полный доступ уже активирован навсегда.");
       return;
     }
-    await ctx.api.sendInvoice(ctx.chat.id, "Полный доступ навсегда", "ИИ-менеджер, мониторинг изменений и удалённых сообщений и дополнительные функции без ежемесячной оплаты.", PREMIUM_PAYLOAD(ctx.from.id), "XTR", [{label:"Полный доступ навсегда",amount:PREMIUM_STARS}], {provider_token:""});
+    await ctx.api.sendInvoice(ctx.chat.id, "Полный доступ навсегда", "Уведомления об изменениях и удалениях сообщений Telegram Business без ежемесячной оплаты.", PREMIUM_PAYLOAD(ctx.from.id), "XTR", [{label:"Полный доступ навсегда",amount:PREMIUM_STARS}], {provider_token:""});
   });
 
   bot.callbackQuery("premium:buy", async rawCtx => {
@@ -22,7 +22,7 @@ export function registerPaymentHandlers(bot: Bot): void {
     if(ctx.chat?.type!=="private"||!ctx.from)return;
     const existing=await ctx.env.DB.prepare("SELECT 1 FROM premium_access WHERE user_id=?").bind(ctx.from.id).first();
     if(existing||String(ctx.from.id)===ctx.env.ADMIN_ID){await ctx.reply("⭐ Полный доступ уже активирован навсегда.");return;}
-    await ctx.api.sendInvoice(ctx.chat.id,"Полный доступ навсегда","ИИ-менеджер, мониторинг изменений и удалённых сообщений и дополнительные функции без ежемесячной оплаты.",PREMIUM_PAYLOAD(ctx.from.id),"XTR",[{label:"Полный доступ навсегда",amount:PREMIUM_STARS}],{provider_token:""});
+    await ctx.api.sendInvoice(ctx.chat.id,"Полный доступ навсегда","Уведомления об изменениях и удалениях сообщений Telegram Business без ежемесячной оплаты.",PREMIUM_PAYLOAD(ctx.from.id),"XTR",[{label:"Полный доступ навсегда",amount:PREMIUM_STARS}],{provider_token:""});
   });
 
   bot.on("pre_checkout_query", async rawCtx => {

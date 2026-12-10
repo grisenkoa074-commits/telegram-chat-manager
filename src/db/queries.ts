@@ -1,13 +1,6 @@
 import type { Env, ConnectionRow, StoredMessage, AppSettings } from "../types";
 
 const DEFAULTS: AppSettings = {
-  ai_enabled: true,
-  system_prompt: "Ты вежливый и компетентный менеджер компании. Отвечай кратко, уточняй детали заказа и не выдумывай цены или условия.",
-  work_start: "09:00",
-  work_end: "19:00",
-  timezone: "Europe/Berlin",
-  schedule_mode: "away",
-  away_message: "Спасибо за сообщение! Сейчас мы не в сети и ответим вам в рабочее время.",
   notify_edits: true,
   notify_deletes: true,
   leads_chat_id: ""
@@ -70,13 +63,6 @@ export async function getSettings(env: Env, ownerId: number): Promise<AppSetting
     .bind(ownerId).all<{key:string;value:string}>();
   const values = new Map<string, string>(rows.results.map(r => [r.key, r.value] as [string, string]));
   return {
-    ai_enabled: values.has("ai_enabled") ? values.get("ai_enabled") === "true" : DEFAULTS.ai_enabled,
-    system_prompt: values.get("system_prompt") ?? DEFAULTS.system_prompt,
-    work_start: values.get("work_start") ?? DEFAULTS.work_start,
-    work_end: values.get("work_end") ?? DEFAULTS.work_end,
-    timezone: values.get("timezone") ?? DEFAULTS.timezone,
-    schedule_mode: values.get("schedule_mode") === "ai" ? "ai" : "away",
-    away_message: values.get("away_message") ?? DEFAULTS.away_message,
     notify_edits: values.get("notify_edits") !== "false",
     notify_deletes: values.get("notify_deletes") !== "false",
     leads_chat_id: values.get("leads_chat_id") ?? ""
@@ -131,20 +117,6 @@ export async function deletedMessages(env: Env, connectionId: string, chatId: nu
     SELECT * FROM messages WHERE business_connection_id=? AND chat_id=? AND message_id IN (${placeholders})
   `).bind(connectionId,chatId,...ids).all<StoredMessage>();
   return rows.results;
-}
-
-export async function isPaused(env: Env, connectionId: string, chatId: number): Promise<boolean> {
-  const row = await env.DB.prepare(`
-    SELECT ai_paused FROM chat_controls WHERE business_connection_id=? AND chat_id=?
-  `).bind(connectionId,chatId).first<{ai_paused:number}>();
-  return row?.ai_paused === 1;
-}
-
-export async function setPaused(env: Env, connectionId: string, chatId: number, paused: boolean): Promise<void> {
-  await env.DB.prepare(`
-    INSERT INTO chat_controls(business_connection_id,chat_id,ai_paused) VALUES(?,?,?)
-    ON CONFLICT(business_connection_id,chat_id) DO UPDATE SET ai_paused=excluded.ai_paused,updated_at=datetime('now')
-  `).bind(connectionId,chatId,paused ? 1 : 0).run();
 }
 
 export async function findTemplate(env: Env, ownerId: number, command: string): Promise<{text:string;media_type:string|null;file_id:string|null}|null> {
