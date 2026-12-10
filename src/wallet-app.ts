@@ -39,7 +39,7 @@ async function verifyInitData(initData: string, botToken: string): Promise<Recor
     return new Uint8Array(await crypto.subtle.sign("HMAC",key,encoder.encode(data)));
   };
   const secret = await hmac(encoder.encode("WebAppData"),botToken);
-  const digest = await hmac(secret,pairs.join("\\n"));
+  const digest = await hmac(secret,pairs.join("\n"));
   const expected = [...digest].map(b=>b.toString(16).padStart(2,"0")).join("");
   if (expected.length!==hash.length) return null;
   let diff=0;for(let i=0;i<expected.length;i++)diff|=expected.charCodeAt(i)^hash.toLowerCase().charCodeAt(i);
@@ -91,7 +91,7 @@ export async function handleWalletAppRequest(request:Request,env:Env):Promise<Re
     const body=await request.json() as {asset?:string;amount?:string};
     const asset=(body.asset||"").toUpperCase();
     const amount=String(body.amount||"");
-    if(!["USDT","TON","BTC","ETH","LTC","BNB","TRX","USDC"].includes(asset)||!/^\\d+(?:\\.\\d{1,8})?$/.test(amount)||!Number.isFinite(Number(amount))||Number(amount)<=0)return json({error:"Проверьте валюту и сумму."},400);
+    if(!["USDT","TON","BTC","ETH","LTC","BNB","TRX","USDC"].includes(asset)||!/^\d+(?:\.\d{1,8})?$/.test(amount)||!Number.isFinite(Number(amount))||Number(amount)<=0)return json({error:"Проверьте валюту и сумму."},400);
     const payload="deposit:"+userId+":"+crypto.randomUUID();
     const invoice=await cryptoPay<{invoice_id:number;pay_url:string;bot_invoice_url?:string;mini_app_invoice_url?:string}>(env,"createInvoice",{asset,amount,payload,description:"Пополнение баланса Telegram Wallet",allow_comments:false,allow_anonymous:false});
     const paymentUrl=invoice.bot_invoice_url||invoice.pay_url||invoice.mini_app_invoice_url;
