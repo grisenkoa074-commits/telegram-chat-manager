@@ -3,7 +3,6 @@ import { quoteStarsDeposit } from "./services/pricing";
 
 const html = `<!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><meta name="theme-color" content="#101827"><title>Кошелёк</title>
-<script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
 :root{color-scheme:dark;--bg:var(--tg-theme-bg-color,#0c1422);--panel:var(--tg-theme-secondary-bg-color,#172337);--text:var(--tg-theme-text-color,#f5f7fb);--muted:var(--tg-theme-hint-color,#91a0b5);--accent:var(--tg-theme-button-color,#4b8cff);--line:#ffffff12}
 *{box-sizing:border-box}body{margin:0;padding:18px 16px 34px;background:var(--bg);color:var(--text);font:15px -apple-system,BlinkMacSystemFont,system-ui,sans-serif}
@@ -36,12 +35,13 @@ header{display:flex;align-items:center;justify-content:space-between;margin:4px 
     if(status) status.textContent="Ошибка интерфейса";
     if(balances) balances.textContent="Не удалось запустить интерфейс: "+String(message||"неизвестная ошибка");
   }
-  window.addEventListener("error",function(event){showBootError(event.message||"ошибка JavaScript");});
+  window.addEventListener("error",function(event){showBootError((event.message||"ошибка JavaScript")+(event.filename?" · "+event.filename:"")+(event.lineno?":"+event.lineno:""));});
   window.addEventListener("unhandledrejection",function(event){showBootError(event.reason&&event.reason.message||event.reason||"ошибка запроса");});
   var status=document.getElementById("status");
   if(status) status.textContent="Интерфейс запущен";
 })();
 </script>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script>
 const tg=window.Telegram?.WebApp;tg?.ready();tg?.expand();const initData=tg?.initData||"";
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
