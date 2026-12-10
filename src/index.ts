@@ -13,8 +13,9 @@ const ALLOWED_UPDATES = [
   "deleted_business_messages"
 ] as const;
 
-function createBot(env: Env, executionCtx: ExecutionContext): Bot {
+async function createBot(env: Env, executionCtx: ExecutionContext): Promise<Bot> {
   const bot = new Bot(env.BOT_TOKEN);
+  await bot.init();
   bot.use(async (ctx, next) => {
     Object.assign(ctx, { env, executionCtx });
     await next();
@@ -134,7 +135,7 @@ export default {
       try {
         await env.DB.prepare("CREATE TABLE IF NOT EXISTS webhook_events (id INTEGER PRIMARY KEY AUTOINCREMENT, update_id INTEGER NOT NULL, update_type TEXT NOT NULL, status TEXT NOT NULL, error_message TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
         await env.DB.prepare("INSERT INTO webhook_events(update_id, update_type, status) VALUES (?, ?, ?)").bind(update.update_id, updateType, "received").run();
-        const bot = createBot(env, executionCtx);
+        const bot = await createBot(env, executionCtx);
         await processUpdate(bot, env, update);
         await env.DB.prepare("UPDATE webhook_events SET status=? WHERE id=(SELECT MAX(id) FROM webhook_events)").bind("success").run();
         return new Response("OK");
