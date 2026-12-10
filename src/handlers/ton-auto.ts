@@ -280,7 +280,7 @@ async function processExternalUsdtPayouts(env: Env, token: string): Promise<void
         } catch { continue; }
         const status = (withdrawal.status ?? "").toUpperCase();
         if (status === "COMPLETED") {
-          await finishExternalPayout(env,{...row,quoted_amount:row.payout_amount ?? row.quoted_amount},withdrawal.txHash,withdrawal.txLink);
+          await finishExternalPayout(env,{...row,quoted_amount:row.payout_amount ?? row.quoted_amount ?? "0"},withdrawal.txHash,withdrawal.txLink);
         } else if (status === "FAIL") {
           await env.DB.prepare("UPDATE exchange_orders SET payout_status='failed',payout_error='xRocket сообщил FAIL по выводу.' WHERE order_id=?").bind(row.order_id).run();
           await notifyAdmin(env,"❌ Автовыплата USDT завершилась ошибкой xRocket. Заявка: "+row.order_id);
