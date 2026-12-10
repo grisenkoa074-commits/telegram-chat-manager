@@ -50,7 +50,6 @@ async function showHome(ctx: AppContext): Promise<void> {
     "",
     "Выбери нужный раздел ниже."
   ].join("\n");
-  if (ctx.callbackQuery) { try { await ctx.editMessageText("Раздел открыт.", { reply_markup: { inline_keyboard: [] } }); } catch {} }
   await sendSectionPhoto(ctx, "menu", body, homeMenu());
 }
 
@@ -92,7 +91,6 @@ async function showMenu(ctx: AppContext): Promise<void> {
     "/walletusers — число записей внутренних балансов"
   );
   const body = text.join("\n");
-  if (ctx.callbackQuery) { try { await ctx.editMessageText("Раздел открыт.", { reply_markup: { inline_keyboard: [] } }); } catch {} }
   await sendSectionPhoto(ctx, "settings", body, settingsMenu());
 }
 
