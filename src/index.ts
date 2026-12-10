@@ -3,9 +3,11 @@ import type { Update } from "grammy/types";
 import type { AppContext, Env } from "./types";
 import { registerBusinessHandlers } from "./handlers/business";
 import { registerAdminHandlers } from "./handlers/admin";
+import { registerPaymentHandlers } from "./handlers/payments";
 
 const ALLOWED_UPDATES = [
   "message",
+  "pre_checkout_query",
   "callback_query",
   "business_connection",
   "business_message",
@@ -20,6 +22,7 @@ async function createBot(env: Env, executionCtx: ExecutionContext): Promise<Bot>
     Object.assign(ctx, { env, executionCtx });
     await next();
   });
+  registerPaymentHandlers(bot);
   registerAdminHandlers(bot);
   registerBusinessHandlers(bot);
   return bot;
