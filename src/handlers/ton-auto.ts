@@ -193,8 +193,8 @@ async function finishExternalPayout(env: Env, row: {order_id:string;user_id:numb
 }
 async function processExternalUsdtPayouts(env: Env, token: string): Promise<void> {
   const rows = await env.DB.prepare(
-    "SELECT order_id,user_id,address,quoted_amount,payout_amount,payout_status FROM exchange_orders WHERE status='paid_waiting_conversion' AND destination='external' AND asset='USDT' ORDER BY created_at ASC LIMIT 10"
-  ).all<{order_id:string;user_id:number;address:string|null;quoted_amount:string|null;payout_status:string|null}>();
+    "SELECT order_id,user_id,address,quoted_amount,payout_amount,payout_status FROM exchange_orders WHERE status='paid_waiting_conversion' AND destination='external' AND asset='USDT' AND (payout_status IS NULL OR payout_status IN ('waiting_trading','funding_transfer_submitting','withdrawal_ready','waiting_funds','withdrawal_submitting')) ORDER BY created_at ASC LIMIT 10"
+  ).all<{order_id:string;user_id:number;address:string|null;quoted_amount:string|null;payout_amount:string|null;payout_status:string|null}>();
   for (const row of rows.results) {
     try {
       if (!row.address || !isTonMainnetAddress(row.address) || !row.quoted_amount || !Number.isFinite(Number(row.quoted_amount)) || Number(row.quoted_amount) <= 0) {
@@ -253,7 +253,7 @@ async function processExternalUsdtPayouts(env: Env, token: string): Promise<void
             .bind("Недостаточно средств Funding или актива комиссии ("+feeAsset+" "+quota.withdrawFee+").",row.order_id).run();
           continue;
         }
-        await env.DB.prepare("UPDATE exchange_orders SET payout_status='withdrawal_submitting',payout_amount=?,payout_error=NULL WHERE order_id=? AND status='paid_waiting_conversion'").bind(amount,row.order_id).run();
+        await env.DB.prepare("UPDATE exchange_orders SET payout_status='withdrawal_submitting',payout_client_id=?,payout_amount=?,payout_error=NULL WHERE order_id=? AND status='paid_waiting_conversion'").bind(withdrawalClientId,amount,row.order_id).run();
         stage = "withdrawal_submitting";
         try {
           const withdrawal = await xrPost<{withdrawalId?:string;status?:string;txHash?:string;txLink?:string}>(token,"/api/v1/accounts/funding/withdrawals",{
@@ -323,7 +323,6 @@ export async function runTonAuto(env: Env): Promise<void> {
       await env.DB.prepare("UPDATE ton_auto_deposits SET error=?,updated_at=CURRENT_TIMESTAMP WHERE tx_hash=?").bind(String(error).slice(0,500),row.tx_hash).run();
     }
   }
-  await processExternalUsdtPayouts(env,env.XROCKET_MAINNET_API_TOKEN);
 }
 
 export function registerTonAutoHandlers(bot: Bot): void {
