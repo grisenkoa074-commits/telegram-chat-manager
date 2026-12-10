@@ -84,7 +84,7 @@ export default {
   async fetch(request: Request, env: Env, executionCtx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
 
-    if (url.pathname === "/app" || url.pathname.startsWith("/api/wallet") || url.pathname === "/api/deposit") {
+    if (url.pathname === "/app" || url.pathname.startsWith("/api/wallet") || url.pathname === "/api/deposit" || url.pathname === "/api/deposit-stars") {
       return handleWalletAppRequest(request, env);
     }
 
@@ -151,6 +151,7 @@ export default {
         { command: "template_delete", description: "Удалить шаблон команды" },
         { command: "wallet", description: "Мой внутренний баланс" },
         { command: "deposit", description: "Пополнить баланс через Telegram Stars" },
+        { command: "depositstars", description: "Пополнить баланс криптокошелька Stars" },
         { command: "exchange", description: "Обменять Stars на криптовалюту" },
         { command: "myexchanges", description: "Мои заявки на обмен" },
         { command: "sendcheck", description: "Создать внутренний крипточек" },
