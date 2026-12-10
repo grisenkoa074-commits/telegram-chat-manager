@@ -88,7 +88,7 @@ export function registerPaymentHandlers(bot: Bot): void {
         await ctx.reply("⭐ Этот платёж уже зарегистрирован. Проверить заявку: /myexchanges");
         return;
       }
-      await ctx.reply("✅ Оплата Stars получена. Заявка #"+exchange.order_id.slice(0,8)+" принята.\n\n🧊 Сумма "+(exchange.quoted_amount??"") +" "+exchange.asset+" заморожена и ожидает покупки на xRocket. Сейчас это не доступный баланс. После покупки криптовалюта будет зачислена автоматически.\n\nСтатус: /myexchanges");
+      await ctx.reply("✅ Оплата Stars получена. Заявка #"+exchange.order_id.slice(0,8)+" принята.\n\n🧊 Сумма "+(exchange.quoted_amount??"") +" "+exchange.asset+" зарезервирована по предварительной котировке. Сначала владелец сервиса должен вручную вывести Stars в TON на адрес сервиса через Fragment. После поступления TON система автоматически обменяет его на USDT и купит выбранный актив на xRocket. До завершения покупки это не доступный баланс.\n\nСтатус: /myexchanges");
       try {
         await ctx.api.sendMessage(Number(ctx.env.ADMIN_ID),[
           "🔄 НОВАЯ ЗАЯВКА НА ОБМЕН STARS",
