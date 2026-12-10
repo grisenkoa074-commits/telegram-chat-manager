@@ -62,7 +62,8 @@ async function showMenu(ctx: AppContext): Promise<void> {
     "/users — список приглашённых",
     "/revoke TELEGRAM_ID — закрыть доступ",
     "/check ВАЛЮТА СУММА — создать крипточек",
-    "/balance — баланс Crypto Pay"
+    "/balance — баланс Crypto Pay",
+    "/walletusers — число записей внутренних балансов"
   );
   const body = text.join("\n");
   if (ctx.callbackQuery) await ctx.editMessageText(body, { reply_markup: menu() });
