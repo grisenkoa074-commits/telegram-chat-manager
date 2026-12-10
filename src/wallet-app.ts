@@ -95,7 +95,7 @@ export async function handleWalletAppRequest(request:Request,env:Env):Promise<Re
       const body=await request.json() as {asset?:string;amount?:string};
       const asset=(body.asset||"").toUpperCase();
       const amount=String(body.amount||"");
-      if(!["USD","USDT"].includes(asset)||!/^\\d+(?:\\.\\d{1,8})?$/.test(amount)||!Number.isFinite(Number(amount))||Number(amount)<=0||Number(amount)>100000)return json({error:"Для пополнения Stars выберите USD или USDT и укажите корректную сумму."},400);
+      if(!["USD","USDT"].includes(asset)||!/^\d+(?:\.\d{1,8})?$/.test(amount)||!Number.isFinite(Number(amount))||Number(amount)<=0||Number(amount)>100000)return json({error:"Для пополнения Stars выберите USD или USDT и укажите корректную сумму."},400);
       const rateRow=await env.DB.prepare("SELECT value FROM settings WHERE key='stars_usd_rate'").first<{value:string}>();
       const usdPerStar=Number(rateRow?.value??"0.01");
       if(!Number.isFinite(usdPerStar)||usdPerStar<=0)return json({error:"Курс Stars пока не настроен."},503);
