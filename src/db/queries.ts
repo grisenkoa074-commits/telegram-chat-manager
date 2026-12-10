@@ -13,17 +13,15 @@ const DEFAULTS: AppSettings = {
   leads_chat_id: ""
 };
 
-export async function isAuthorizedUser(env: Env, userId: number): Promise<boolean> {
-  if (String(userId) === env.ADMIN_ID) return true;
-  const row = await env.DB.prepare(
-    "SELECT is_active FROM authorized_users WHERE telegram_user_id=?"
-  ).bind(userId).first<{is_active:number}>();
-  if (row) return row.is_active === 1;
-  // Self-registration on first /start. A revoked account remains blocked because its row is retained.
-  await env.DB.prepare(
-    "INSERT OR IGNORE INTO authorized_users(telegram_user_id, invited_by, is_active) VALUES(?,?,1)"
-  ).bind(userId, userId).run();
+export async function isAuthorizedUser(_env: Env, _userId: number): Promise<boolean> {
+  // Public bot: every Telegram user may start using the service without invitations.
   return true;
+}
+
+export async function hasPremiumAccess(env: Env, userId: number): Promise<boolean> {
+  if (String(userId) === env.ADMIN_ID) return true;
+  const row = await env.DB.prepare("SELECT 1 AS active FROM premium_access WHERE user_id=?").bind(userId).first();
+  return Boolean(row);
 }
 
 export async function inviteUser(env: Env, userId: number, invitedBy: number): Promise<void> {
