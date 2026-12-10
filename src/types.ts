@@ -6,7 +6,7 @@ export interface Env {
   ADMIN_ID: string;
   OPENAI_API_KEY: string;
   WEBHOOK_SECRET: string;
-  CRYPTO_PAY_TOKEN?: string;
+  CRYPTO_PAY_TOKEN?: string;\n  XROCKET_API_TOKEN?: string;
   OPENAI_BASE_URL?: string;
   OPENAI_MODEL?: string;
   LEADS_CHAT_ID?: string;
