@@ -35,7 +35,8 @@ async function verifyInitData(initData: string, botToken: string): Promise<Recor
   const pairs = [...params.entries()].filter(([k])=>k!=="hash").sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>k+"="+v);
   const encoder = new TextEncoder();
   const hmac = async (keyBytes: Uint8Array, data: string) => {
-    const keyBuffer = new ArrayBuffer(keyBytes.byteLength);\n    new Uint8Array(keyBuffer).set(keyBytes);\n    const key = await crypto.subtle.importKey("raw",keyBuffer,{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+    const keyBuffer = new ArrayBuffer(keyBytes.byteLength);
+    new Uint8Array(keyBuffer).set(keyBytes);\n    const key = await crypto.subtle.importKey("raw",keyBuffer,{name:"HMAC",hash:"SHA-256"},false,["sign"]);
     return new Uint8Array(await crypto.subtle.sign("HMAC",key,encoder.encode(data)));
   };
   const secret = await hmac(encoder.encode(botToken),"WebAppData");
