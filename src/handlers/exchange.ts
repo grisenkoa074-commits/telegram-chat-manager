@@ -195,7 +195,7 @@ export function registerExchangeHandlers(bot: Bot): void {
     if(!isAdmin(ctx))return;
     const parts=(typeof ctx.match==="string"?ctx.match:"").trim().split(/\s+/);
     const shortId=parts[0]??"", amount=parts[1]??"";
-    if(!/^[a-f0-9]{8}$/i.test(shortId)||!/^\d+(?:\\.\d{1,8})?$/.test(amount)||Number(amount)<=0){
+    if(!/^[a-f0-9]{8}$/i.test(shortId)||!/^\d+(?:\.\d{1,8})?$/.test(amount)||Number(amount)<=0){
       await ctx.reply("Формат: /exchangecomplete ID СУММА\nПример: /exchangecomplete 12ab34cd 9.5");return;
     }
     const order=await ctx.env.DB.prepare("SELECT order_id,user_id,asset,destination,status FROM exchange_orders WHERE substr(order_id,1,8)=? COLLATE NOCASE")
