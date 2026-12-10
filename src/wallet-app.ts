@@ -78,7 +78,7 @@ async function cryptoPay<T>(env:Env,method:string,params:Record<string,unknown>)
 export async function handleWalletAppRequest(request:Request,env:Env):Promise<Response>{
   const url=new URL(request.url);
   if(url.pathname==="/app"&&request.method==="GET")return new Response(html,{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store"}});
-  if(url.pathname!=="/api/wallet"&&url.pathname!=="/api/deposit")return json({error:"Not found"},404);
+  if(url.pathname!=="/api/wallet"&&url.pathname!=="/api/deposit"&&url.pathname!=="/api/deposit-stars")return json({error:"Not found"},404);
   if(request.method!=="POST")return json({error:"Method not allowed"},405);
   const userId=await authorizedUser(request,env);
   if(!userId)return json({error:"Не удалось проверить Telegram. Откройте Mini App из меню бота."},401);
@@ -88,6 +88,29 @@ export async function handleWalletAppRequest(request:Request,env:Env):Promise<Re
       env.DB.prepare("SELECT asset,amount,entry_type,created_at FROM wallet_ledger WHERE user_id=? ORDER BY id DESC LIMIT 15").bind(userId).all<{asset:string;amount:string;entry_type:string;created_at:string}>()
     ]);
     return json({balances:balances.results,history:history.results});
+  }
+  if(url.pathname==="/api/deposit-stars"){
+    let payload="";
+    try{
+      const body=await request.json() as {asset?:string;amount?:string};
+      const asset=(body.asset||"").toUpperCase();
+      const amount=String(body.amount||"");
+      if(!["USD","USDT"].includes(asset)||!/^\\d+(?:\\.\\d{1,8})?$/.test(amount)||!Number.isFinite(Number(amount))||Number(amount)<=0||Number(amount)>100000)return json({error:"Для пополнения Stars выберите USD или USDT и укажите корректную сумму."},400);
+      const rateRow=await env.DB.prepare("SELECT value FROM settings WHERE key='stars_usd_rate'").first<{value:string}>();
+      const usdPerStar=Number(rateRow?.value??"0.01");
+      if(!Number.isFinite(usdPerStar)||usdPerStar<=0)return json({error:"Курс Stars пока не настроен."},503);
+      const stars=Math.ceil(Number(amount)/usdPerStar);
+      if(!Number.isSafeInteger(stars)||stars<1||stars>1000000)return json({error:"Сумма превышает лимит одного платежа Stars."},400);
+      payload="walletdeposit:"+userId+":"+crypto.randomUUID();
+      await env.DB.prepare("INSERT INTO stars_deposits(payload,user_id,asset,amount,stars_amount,status) VALUES(?,?,?,?,?,'pending')").bind(payload,userId,asset,amount,stars).run();
+      const telegramResponse=await fetch("https://api.telegram.org/bot"+env.BOT_TOKEN+"/sendInvoice",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:userId,title:"Пополнение внутреннего баланса",description:"Зачисление "+amount+" "+asset+". Курс: 1 Star = "+usdPerStar.toFixed(4)+" USD.",payload,currency:"XTR",prices:[{label:"Пополнение на "+amount+" "+asset,amount:stars}],provider_token:""})});
+      const telegramData=await telegramResponse.json() as {ok:boolean;description?:string};
+      if(!telegramResponse.ok||!telegramData.ok)throw new Error(telegramData.description||"Telegram не смог отправить счёт.");
+      return json({ok:true,message:"Счёт на "+stars+" Stars отправлен в чат с ботом. Открой Telegram и оплати его."});
+    }catch(e){
+      if(payload)await env.DB.prepare("UPDATE stars_deposits SET status='failed' WHERE payload=? AND status='pending'").bind(payload).run();
+      return json({error:e instanceof Error?e.message:"Не удалось создать счёт Stars."},502);
+    }
   }
   try{
     const body=await request.json() as {asset?:string;amount?:string};
