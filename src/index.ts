@@ -24,6 +24,8 @@ async function createBot(env: Env, executionCtx: ExecutionContext): Promise<Bot>
   await bot.init();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS exchange_drafts (user_id INTEGER PRIMARY KEY, asset TEXT, stage TEXT NOT NULL DEFAULT 'asset', stars_amount INTEGER, destination TEXT, address TEXT, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS exchange_orders (order_id TEXT PRIMARY KEY, payload TEXT NOT NULL UNIQUE, user_id INTEGER NOT NULL, asset TEXT NOT NULL, stars_amount INTEGER NOT NULL, destination TEXT NOT NULL CHECK(destination IN ('internal','external')), address TEXT, quoted_amount TEXT, quote_price TEXT, markup_pct TEXT, status TEXT NOT NULL DEFAULT 'pending_payment', telegram_payment_charge_id TEXT UNIQUE, payout_amount TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, paid_at TEXT, completed_at TEXT)").run();
+  await env.DB.prepare("ALTER TABLE stars_deposits ADD COLUMN quoted_usd_rate TEXT").run().catch(() => undefined);
+  await env.DB.prepare("ALTER TABLE stars_deposits ADD COLUMN markup_pct TEXT").run().catch(() => undefined);
   const exchangeColumns = await env.DB.prepare("PRAGMA table_info(exchange_orders)").all<{name:string}>();
   const existingExchangeColumns = new Set(exchangeColumns.results.map(column => column.name));
   for (const [name, definition] of [["quoted_amount", "TEXT"], ["quote_price", "TEXT"], ["markup_pct", "TEXT"]] as const) {
@@ -169,6 +171,7 @@ export default {
         { command: "walletusers", description: "Статистика внутренних балансов" },
         { command: "fees", description: "Накопленные комиссии бота" },
         { command: "starrate", description: "Курс Stars для пополнения баланса" },
+        { command: "depositmarkup", description: "Наценка бота при пополнении Stars" },
         { command: "exchangeorders", description: "Заявки на обмен Stars" },
         { command: "exchangecomplete", description: "Завершить заявку на обмен" },
         { command: "exchangemarkup", description: "Настроить маржу обмена" },
