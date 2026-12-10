@@ -1,6 +1,6 @@
 import type { Bot } from "grammy";
 import type { AppContext } from "../types";
-import { quoteStarsDeposit } from "../services/pricing";
+import { quoteStarsDeposit } from "../services/pricing";\nimport { sendSectionPhoto, replyErrorPhoto } from "../services/media";
 
 type ApiResult<T> = { ok: boolean; result?: T; error?: { name?: string; code?: number } };
 
@@ -70,7 +70,7 @@ export function registerWalletHandlers(bot: Bot): void {
     try {
       quote = await quoteStarsDeposit(ctx.env, coin as "USD" | "USDT", Number(amount));
     } catch (error) {
-      await ctx.reply(error instanceof Error ? error.message : "Не удалось рассчитать цену.");
+      await replyErrorPhoto(ctx, error instanceof Error ? error.message : "Не удалось рассчитать цену.");
       return;
     }
     const { stars } = quote;
@@ -82,7 +82,7 @@ export function registerWalletHandlers(bot: Bot): void {
     } catch (error) {
       console.error("Telegram Stars deposit invoice error",error);
       await ctx.env.DB.prepare("UPDATE stars_deposits SET status='failed' WHERE payload=? AND status='pending'").bind(payload).run();
-      await ctx.reply("Не удалось создать счёт. Попробуй ещё раз позже.");
+      await replyErrorPhoto(ctx, "Не удалось создать счёт. Попробуй ещё раз позже.");
     }
   };
 
