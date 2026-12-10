@@ -54,34 +54,50 @@ export function registerWalletHandlers(bot: Bot): void {
       await ctx.reply("Пополнение доступно в личном чате с ботом.");
       return;
     }
-    const [assetText="", amount="", ...description] = args(ctx);
-    const coin = asset(assetText);
-    if (!coin || !validAmount(amount)) {
-      await ctx.reply("Формат: /deposit USDT 10\nДоступно: USDT, TON, BTC, ETH, LTC, BNB, TRX, USDC.");
+    const [assetText="", amount=""] = args(ctx);
+    const coin = ["USD","USDT"].includes(assetText.toUpperCase()) ? assetText.toUpperCase() : null;
+    if (!coin || !validAmount(amount) || Number(amount) > 100000) {
+      await ctx.reply("Формат: /deposit USD 10 или /deposit USDT 10. Пополнение проходит прямо в Telegram через Stars.");
       return;
     }
-    const payload = `deposit:${ctx.from.id}:${crypto.randomUUID()}`;
-    try {
-      const invoice = await callCryptoPay<{
-        invoice_id:number; pay_url:string; bot_invoice_url?:string; mini_app_invoice_url?:string;
-        asset?:string; amount?:string;
-      }>(ctx, "createInvoice", {
-        asset: coin, amount, description: description.join(" ").slice(0, 255) || "Пополнение внутреннего баланса",
-        payload, allow_comments: false, allow_anonymous: false
-      });
-      await ctx.env.DB.prepare(
-        "INSERT INTO crypto_deposits(invoice_id,user_id,asset,amount,payload,status) VALUES(?,?,?,?,?,'pending')"
-      ).bind(invoice.invoice_id, ctx.from.id, coin, amount, payload).run();
-      const link = invoice.bot_invoice_url || invoice.pay_url || invoice.mini_app_invoice_url;
-      if (!link) throw new Error("Провайдер не вернул ссылку на оплату.");
-      await ctx.reply(
-        `💳 СЧЁТ НА ПОПОЛНЕНИЕ\nСумма: ${amount} ${coin}\nПосле подтверждения платёж будет зачислен на твой внутренний баланс.\n\nОплатить: ${link}\n\nПроверить баланс: /wallet`,
-        { link_preview_options: { is_disabled: true } }
-      );
-    } catch (error) {
-      console.error("Deposit invoice error", error);
-      await ctx.reply(`Не удалось создать счёт: ${error instanceof Error ? error.message : "ошибка"}`);
+    const rateRow = await ctx.env.DB.prepare("SELECT value FROM settings WHERE key='stars_usd_rate'").first<{value:string}>();
+    const usdPerStar = Number(rateRow?.value ?? "0.01");
+    if (!Number.isFinite(usdPerStar) || usdPerStar <= 0) {
+      await ctx.reply("Курс Stars пока не настроен. Обратись к администратору.");
+      return;
     }
+    const stars = Math.ceil(Number(amount) / usdPerStar);
+    if (!Number.isSafeInteger(stars) || stars < 1 || stars > 1000000) {
+      await ctx.reply("Сумма слишком большая для одного платежа.");
+      return;
+    }
+    const payload = `walletdeposit:${ctx.from.id}:${crypto.randomUUID()}`;
+    try {
+      await ctx.env.DB.prepare("INSERT INTO stars_deposits(payload,user_id,asset,amount,stars_amount,status) VALUES(?,?,?,?,?,'pending')")
+        .bind(payload,ctx.from.id,coin,amount,stars).run();
+      await ctx.api.sendInvoice(ctx.chat.id,"Пополнение внутреннего баланса",`Зачисление: ${amount} ${coin}. Курс: 1 Star = ${usdPerStar.toFixed(4)} USD. Оплата проходит внутри Telegram.`,payload,"XTR",[{label:`Пополнение на ${amount} ${coin}`,amount:stars}],{provider_token:""});
+    } catch (error) {
+      console.error("Telegram Stars deposit invoice error",error);
+      await ctx.reply("Не удалось создать счёт. Попробуй ещё раз позже.");
+    }
+  });
+
+  bot.command("starrate", async raw => {
+    const ctx = raw as AppContext;
+    if (!isAdmin(ctx)) return;
+    const value = args(ctx)[0];
+    if (value) {
+      if (!/^\d+(?:\.\d{1,6})?$/.test(value) || Number(value) <= 0 || Number(value) > 10) {
+        await ctx.reply("Формат: /starrate 0.01 — сколько USD соответствует одной Telegram Star.");
+        return;
+      }
+      await ctx.env.DB.prepare("INSERT INTO settings(key,value,updated_at) VALUES('stars_usd_rate',?,CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=CURRENT_TIMESTAMP")
+        .bind(value).run();
+      await ctx.reply(`✅ Курс обновлён: 1 Star = ${Number(value).toFixed(4)} USD. Он применяется и к пополнению USD, и к USDT.`);
+      return;
+    }
+    const row = await ctx.env.DB.prepare("SELECT value FROM settings WHERE key='stars_usd_rate'").first<{value:string}>();
+    await ctx.reply(`Текущий курс: 1 Star = ${Number(row?.value ?? "0.01").toFixed(4)} USD. Изменить: /starrate 0.01`);
   });
 
   bot.command("sendcheck", async raw => {
