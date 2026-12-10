@@ -18,6 +18,8 @@ async function ensureTables(env: Env): Promise<void> {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS ton_auto_state (id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL DEFAULT 0, last_lt TEXT NOT NULL DEFAULT '0', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
   await env.DB.prepare("INSERT OR IGNORE INTO ton_auto_state(id,enabled,last_lt) VALUES(1,0,'0')").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS ton_auto_deposits (tx_hash TEXT PRIMARY KEY, lt TEXT NOT NULL, amount_nano TEXT NOT NULL, amount_ton TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'detected', transfer_id TEXT, order_id TEXT, sold_ton TEXT, received_usdt TEXT, error TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+  const tonColumns = await env.DB.prepare("PRAGMA table_info(ton_auto_deposits)").all<{name:string}>();
+  if (!tonColumns.results.some(column => column.name === "sell_amount_ton")) await env.DB.prepare("ALTER TABLE ton_auto_deposits ADD COLUMN sell_amount_ton TEXT").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS exchange_orders (order_id TEXT PRIMARY KEY,payload TEXT NOT NULL UNIQUE,user_id INTEGER NOT NULL,asset TEXT NOT NULL,stars_amount INTEGER NOT NULL,destination TEXT NOT NULL,address TEXT,quoted_amount TEXT,quote_price TEXT,markup_pct TEXT,status TEXT NOT NULL DEFAULT 'pending_payment',telegram_payment_charge_id TEXT UNIQUE,payout_amount TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,paid_at TEXT,completed_at TEXT)").run();
   const columns = await env.DB.prepare("PRAGMA table_info(exchange_orders)").all<{name:string}>();
   const existing = new Set(columns.results.map(column => column.name));
@@ -90,21 +92,38 @@ async function notifyAdmin(env: Env, message: string): Promise<void> {
   }).catch(() => undefined);
 }
 
-async function processDeposit(env: Env, token: string, row: {tx_hash:string; amount_ton:string; status:string}): Promise<void> {
+async function processDeposit(env: Env, token: string, row: {tx_hash:string; amount_ton:string; sell_amount_ton?:string|null; status:string}): Promise<void> {
   const transferClientId = safeId("tonfund-", row.tx_hash);
   const orderClientId = safeId("tonsell-", row.tx_hash);
 
   if (row.status === "detected" || row.status === "transfer_pending" || row.status === "transfer_submitting") {
     let transfer: { transferId?: string; status?: string } | null = null;
     if (row.status === "detected") {
-      const balances = await xrGet<XrBalance[] | { balances?: XrBalance[] }>(token, "/api/v1/accounts/funding/balances");
-      const list = Array.isArray(balances) ? balances : balances.balances ?? [];
-      const ton = list.find(item => item.asset === "TON");
-      if (!ton || Number(ton.available) + 1e-9 < Number(row.amount_ton)) return;
-      await env.DB.prepare("UPDATE ton_auto_deposits SET status='transfer_submitting',updated_at=CURRENT_TIMESTAMP WHERE tx_hash=? AND status='detected'").bind(row.tx_hash).run();
+      const tonAvailable = await getAssetBalance(token,"funding","TON");
+      if (tonAvailable + 1e-9 < Number(row.amount_ton)) return;
+      const pendingPayouts = await env.DB.prepare("SELECT COUNT(*) AS count FROM exchange_orders WHERE status='paid_waiting_conversion' AND destination='external' AND asset='USDT'").first<{count:number}>();
+      let sellAmount = Number(row.amount_ton);
+      if ((pendingPayouts?.count ?? 0) > 0) {
+        const quota = await xrGet<{withdrawFee:string;withdrawFeeAsset:string}>(token,"/api/v1/accounts/funding/withdrawal-quotas?network=TON&asset=USDT");
+        if (quota.withdrawFeeAsset === "TON" || quota.withdrawFeeAsset === "TONCOIN") {
+          const fee = Number(quota.withdrawFee ?? "0");
+          const currentFeeBalance = await getAssetBalance(token,"funding",quota.withdrawFeeAsset);
+          const priorFeeBalance = Math.max(0,currentFeeBalance-Number(row.amount_ton));
+          const requiredReserve = fee * (pendingPayouts?.count ?? 0);
+          const reserveFromThisDeposit = Math.max(0,requiredReserve-priorFeeBalance);
+          sellAmount = Number(row.amount_ton)-reserveFromThisDeposit;
+          if (!Number.isFinite(sellAmount) || sellAmount <= 0) {
+            await env.DB.prepare("UPDATE ton_auto_deposits SET error='Поступления недостаточно для обмена и резерва сетевой комиссии USDT/TON.',updated_at=CURRENT_TIMESTAMP WHERE tx_hash=?").bind(row.tx_hash).run();
+            return;
+          }
+        }
+      }
+      const sellAmountText = sellAmount.toFixed(9).replace(/0+$/,"").replace(/\.$/,"");
+      await env.DB.prepare("UPDATE ton_auto_deposits SET sell_amount_ton=?,status='transfer_submitting',updated_at=CURRENT_TIMESTAMP WHERE tx_hash=? AND status='detected'").bind(sellAmountText,row.tx_hash).run();
+      row.sell_amount_ton = sellAmountText;
       try {
         transfer = await xrPost(token, "/api/v1/accounts/transfers", {
-          asset: "TON", amount: row.amount_ton, from: "funding", to: "trading", clientTransferId: transferClientId
+          asset: "TON", amount: sellAmountText, from: "funding", to: "trading", clientTransferId: transferClientId
         });
       } catch (error) {
         await env.DB.prepare("UPDATE ton_auto_deposits SET error=?,updated_at=CURRENT_TIMESTAMP WHERE tx_hash=?").bind(String(error).slice(0,500),row.tx_hash).run();
@@ -135,7 +154,7 @@ async function processDeposit(env: Env, token: string, row: {tx_hash:string; amo
       await env.DB.prepare("UPDATE ton_auto_deposits SET status='order_submitting',updated_at=CURRENT_TIMESTAMP WHERE tx_hash=? AND status='ready_to_sell'").bind(row.tx_hash).run();
       try {
         order = await xrPost<XrOrder>(token, "/api/v1/orders", {
-          symbol: "TON-USDT", side: "sell", type: "market", size: row.amount_ton,
+          symbol: "TON-USDT", side: "sell", type: "market", size: row.sell_amount_ton ?? row.amount_ton,
           timeInForce: "IOC", clientOrderId: orderClientId
         });
       } catch (error) {
@@ -152,7 +171,7 @@ async function processDeposit(env: Env, token: string, row: {tx_hash:string; amo
       await notifyAdmin(env,"⚠️ Автообмен TON не исполнен. TON остался на Trading. TX: " + row.tx_hash);
       return;
     }
-    const partial = sold + 1e-9 < Number(row.amount_ton);
+    const partial = sold + 1e-9 < Number(row.sell_amount_ton ?? row.amount_ton);
     await env.DB.prepare("UPDATE ton_auto_deposits SET status=?,order_id=?,sold_ton=?,received_usdt=?,error=?,updated_at=CURRENT_TIMESTAMP WHERE tx_hash=?")
       .bind(partial ? "partially_sold" : "sold",order.id ?? null,String(sold),String(received),partial ? "Частичное исполнение; остаток TON на Trading." : null,row.tx_hash).run();
     await notifyAdmin(env,(partial ? "⚠️ Частично обменяно TON → USDT." : "✅ Автообмен TON → USDT завершён.") +
@@ -172,7 +191,8 @@ function truncateDecimal(value: string, precision: number): string {
 async function getAssetBalance(token: string, account: "trading" | "funding", asset: string): Promise<number> {
   const data = await xrGet<XrBalance[] | { balances?: XrBalance[] }>(token, "/api/v1/accounts/" + account + "/balances");
   const balances = Array.isArray(data) ? data : data.balances ?? [];
-  const item = balances.find(balance => balance.asset === asset);
+  const aliases = asset === "TONCOIN" ? ["TONCOIN","TON"] : asset === "TON" ? ["TON","TONCOIN"] : [asset];
+  const item = balances.find(balance => aliases.includes(balance.asset));
   return Number(item?.available ?? "0");
 }
 async function notifyUser(env: Env, userId: number, message: string): Promise<void> {
@@ -318,7 +338,7 @@ export async function runTonAuto(env: Env): Promise<void> {
   if (cursor !== state.last_lt) {
     await env.DB.prepare("UPDATE ton_auto_state SET last_lt=?,updated_at=CURRENT_TIMESTAMP WHERE id=1").bind(cursor).run();
   }
-  const pending = await env.DB.prepare("SELECT tx_hash,amount_ton,status FROM ton_auto_deposits WHERE status IN ('detected','transfer_pending','transfer_submitting','ready_to_sell','order_submitting') ORDER BY lt ASC LIMIT 20").all<{tx_hash:string;amount_ton:string;status:string}>();
+  const pending = await env.DB.prepare("SELECT tx_hash,amount_ton,sell_amount_ton,status FROM ton_auto_deposits WHERE status IN ('detected','transfer_pending','transfer_submitting','ready_to_sell','order_submitting') ORDER BY lt ASC LIMIT 20").all<{tx_hash:string;amount_ton:string;sell_amount_ton:string|null;status:string}>();
   for (const row of pending.results) {
     try { await processDeposit(env,env.XROCKET_MAINNET_API_TOKEN,row); }
     catch (error) {
