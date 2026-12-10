@@ -137,7 +137,7 @@ export default {
       const userCommands = [
         { command: "start", description: "Открыть главное меню" },
         { command: "settings", description: "Настройки Chat Manager" },
-        { command: "payzv", description: "Создать счёт в Telegram Stars" },
+        { command: "premium", description: "Купить полный доступ навсегда за 50 Stars" },
         { command: "invoice", description: "Создать криптоссылку на оплату" },
         { command: "template_delete", description: "Удалить шаблон команды" },
         { command: "wallet", description: "Мой внутренний баланс" },
@@ -148,9 +148,6 @@ export default {
       ];
       const adminCommands = [
         ...userCommands,
-        { command: "invite", description: "Пригласить пользователя по Telegram ID" },
-        { command: "users", description: "Список приглашённых пользователей" },
-        { command: "revoke", description: "Отозвать доступ пользователя" },
         { command: "check", description: "Создать крипточек из баланса" },
         { command: "balance", description: "Показать баланс Crypto Pay" },
         { command: "walletusers", description: "Статистика внутренних балансов" }
