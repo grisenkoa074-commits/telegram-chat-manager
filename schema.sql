@@ -166,3 +166,17 @@ CREATE TABLE IF NOT EXISTS internal_check_fees (
   check_id TEXT PRIMARY KEY,
   fee_amount TEXT NOT NULL DEFAULT '0'
 );
+
+
+-- Telegram Stars deposits converted to internal USD/USDT balances.
+CREATE TABLE IF NOT EXISTS stars_deposits (
+  payload TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL,
+  asset TEXT NOT NULL CHECK(asset IN ('USD','USDT')),
+  amount TEXT NOT NULL,
+  stars_amount INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  telegram_payment_charge_id TEXT UNIQUE,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  paid_at TEXT
+);
