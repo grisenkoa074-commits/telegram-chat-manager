@@ -6,6 +6,7 @@ import { registerAdminHandlers } from "./handlers/admin";
 import { registerPaymentHandlers } from "./handlers/payments";
 import { registerCryptoPayHandlers } from "./handlers/crypto-pay";
 import { registerWalletHandlers } from "./handlers/wallet";
+import { handleWalletAppRequest } from "./wallet-app";
 
 const ALLOWED_UPDATES = [
   "message",
@@ -73,6 +74,10 @@ async function processUpdate(bot: Bot, env: Env, update: Update): Promise<void> 
 export default {
   async fetch(request: Request, env: Env, executionCtx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
+
+    if (url.pathname === "/app" || url.pathname.startsWith("/api/wallet") || url.pathname === "/api/deposit") {
+      return handleWalletAppRequest(request, env);
+    }
 
     if (url.pathname === "/health" && request.method === "GET") {
       const checks: Record<string, unknown> = {
