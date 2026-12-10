@@ -18,6 +18,11 @@ async function ensureTables(env: Env): Promise<void> {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS ton_auto_state (id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL DEFAULT 0, last_lt TEXT NOT NULL DEFAULT '0', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
   await env.DB.prepare("INSERT OR IGNORE INTO ton_auto_state(id,enabled,last_lt) VALUES(1,0,'0')").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS ton_auto_deposits (tx_hash TEXT PRIMARY KEY, lt TEXT NOT NULL, amount_nano TEXT NOT NULL, amount_ton TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'detected', transfer_id TEXT, order_id TEXT, sold_ton TEXT, received_usdt TEXT, error TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+  const columns = await env.DB.prepare("PRAGMA table_info(exchange_orders)").all<{name:string}>();
+  const existing = new Set(columns.results.map(column => column.name));
+  for (const [name, type] of [["payout_status","TEXT"],["payout_client_id","TEXT"],["payout_withdrawal_id","TEXT"],["payout_tx_hash","TEXT"],["payout_error","TEXT"]] as const) {
+    if (!existing.has(name)) await env.DB.prepare("ALTER TABLE exchange_orders ADD COLUMN " + name + " " + type).run();
+  }
 }
 
 function xrHeaders(token: string): HeadersInit {
@@ -154,6 +159,140 @@ async function processDeposit(env: Env, token: string, row: {tx_hash:string; amo
   }
 }
 
+
+function isTonMainnetAddress(value: string): boolean {
+  return /^(?:[EU]Q[A-Za-z0-9_-]{46}|0:[0-9a-fA-F]{64})$/.test(value);
+}
+function truncateDecimal(value: string, precision: number): string {
+  const [whole, fraction = ""] = value.split(".");
+  if (precision <= 0) return whole;
+  return whole + (fraction ? "." + fraction.slice(0, precision) : "");
+}
+async function getAssetBalance(token: string, account: "trading" | "funding", asset: string): Promise<number> {
+  const data = await xrGet<XrBalance[] | { balances?: XrBalance[] }>(token, "/api/v1/accounts/" + account + "/balances");
+  const balances = Array.isArray(data) ? data : data.balances ?? [];
+  const item = balances.find(balance => balance.asset === asset);
+  return Number(item?.available ?? "0");
+}
+async function notifyUser(env: Env, userId: number, message: string): Promise<void> {
+  if (!env.BOT_TOKEN) return;
+  await fetch("https://api.telegram.org/bot" + env.BOT_TOKEN + "/sendMessage", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ chat_id: userId, text: message, disable_web_page_preview: true })
+  }).catch(() => undefined);
+}
+async function finishExternalPayout(env: Env, row: {order_id:string;user_id:number;quoted_amount:string}, txHash?: string, txLink?: string): Promise<void> {
+  await env.DB.batch([
+    env.DB.prepare("UPDATE exchange_orders SET status='completed',payout_status='completed',payout_amount=?,payout_tx_hash=?,payout_error=NULL,completed_at=CURRENT_TIMESTAMP WHERE order_id=? AND status='paid_waiting_conversion' AND payout_status!='completed'")
+      .bind(row.quoted_amount,txHash ?? null,row.order_id)
+  ]);
+  const suffix = txLink ? "\nТранзакция: " + txLink : txHash ? "\nХэш: " + txHash : "";
+  await notifyUser(env,row.user_id,"✅ Выплата завершена!\nПолучено: " + row.quoted_amount + " USDT в сети TON." + suffix);
+  await notifyAdmin(env,"✅ Автоматическая выплата USDT/TON завершена.\nЗаявка: " + row.order_id + "\nСумма: " + row.quoted_amount + " USDT" + suffix);
+}
+async function processExternalUsdtPayouts(env: Env, token: string): Promise<void> {
+  const rows = await env.DB.prepare(
+    "SELECT order_id,user_id,address,quoted_amount,payout_status FROM exchange_orders WHERE status='paid_waiting_conversion' AND destination='external' AND asset='USDT' ORDER BY created_at ASC LIMIT 10"
+  ).all<{order_id:string;user_id:number;address:string|null;quoted_amount:string|null;payout_status:string|null}>();
+  for (const row of rows.results) {
+    try {
+      if (!row.address || !isTonMainnetAddress(row.address) || !row.quoted_amount || !Number.isFinite(Number(row.quoted_amount)) || Number(row.quoted_amount) <= 0) {
+        await env.DB.prepare("UPDATE exchange_orders SET payout_status='invalid_address',payout_error='Нужен корректный Mainnet TON-адрес и положительная сумма USDT.' WHERE order_id=? AND status='paid_waiting_conversion'").bind(row.order_id).run();
+        await notifyAdmin(env,"⚠️ Автовыплата остановлена: некорректный TON-адрес или сумма. Заявка " + row.order_id);
+        continue;
+      }
+      const transferClientId = safeId("usdtfund-",row.order_id);
+      const withdrawalClientId = safeId("usdtout-",row.order_id);
+      let stage = row.payout_status ?? "waiting_trading";
+
+      if (stage === "waiting_trading") {
+        const tradingUsdt = await getAssetBalance(token,"trading","USDT");
+        if (tradingUsdt + 1e-9 < Number(row.quoted_amount)) continue;
+        await env.DB.prepare("UPDATE exchange_orders SET payout_status='funding_transfer_submitting',payout_error=NULL WHERE order_id=? AND status='paid_waiting_conversion' AND (payout_status IS NULL OR payout_status='waiting_trading')").bind(row.order_id).run();
+        stage = "funding_transfer_submitting";
+        try {
+          const transfer = await xrPost<{transferId?:string;status?:string}>(token,"/api/v1/accounts/transfers",{
+            asset:"USDT",amount:row.quoted_amount,from:"trading",to:"funding",clientTransferId:transferClientId
+          });
+          const status = (transfer.status ?? "").toLowerCase();
+          if (status === "completed") {
+            await env.DB.prepare("UPDATE exchange_orders SET payout_status='withdrawal_ready',payout_error=NULL WHERE order_id=?").bind(row.order_id).run();
+            stage = "withdrawal_ready";
+          }
+        } catch (error) {
+          await env.DB.prepare("UPDATE exchange_orders SET payout_error=? WHERE order_id=?").bind(String(error).slice(0,500),row.order_id).run();
+        }
+      } else if (stage === "funding_transfer_submitting") {
+        let transfer: {transferId?:string;status?:string}|null = null;
+        try {
+          transfer = await xrGet(token,"/api/v1/accounts/transfer?clientTransferId="+encodeURIComponent(transferClientId));
+        } catch { continue; }
+        if ((transfer.status ?? "").toLowerCase() === "completed") {
+          await env.DB.prepare("UPDATE exchange_orders SET payout_status='withdrawal_ready',payout_error=NULL WHERE order_id=?").bind(row.order_id).run();
+          stage = "withdrawal_ready";
+        } else continue;
+      }
+
+      if (stage === "withdrawal_ready" || stage === "waiting_funds") {
+        const quota = await xrGet<{availableAmount:string;precision:number;withdrawMinSize:string;withdrawFee:string;withdrawFeeAsset:string}>(
+          token,"/api/v1/accounts/funding/withdrawal-quotas?network=TON&asset=USDT"
+        );
+        const amount = truncateDecimal(row.quoted_amount,quota.precision);
+        if (!Number.isFinite(Number(amount)) || Number(amount) < Number(quota.withdrawMinSize)) {
+          await env.DB.prepare("UPDATE exchange_orders SET payout_status='waiting_funds',payout_error=? WHERE order_id=?")
+            .bind("Сумма ниже минимального вывода xRocket: "+quota.withdrawMinSize+" USDT.",row.order_id).run();
+          continue;
+        }
+        const feeAsset = quota.withdrawFeeAsset;
+        const fee = Number(quota.withdrawFee ?? "0");
+        const feeBalance = feeAsset && feeAsset !== "USDT" ? await getAssetBalance(token,"funding",feeAsset) : Number.POSITIVE_INFINITY;
+        const requiredUsdt = Number(amount) + (feeAsset === "USDT" ? fee : 0);
+        if (Number(quota.availableAmount) + 1e-9 < requiredUsdt || feeBalance + 1e-9 < fee) {
+          await env.DB.prepare("UPDATE exchange_orders SET payout_status='waiting_funds',payout_error=? WHERE order_id=?")
+            .bind("Недостаточно средств Funding или актива комиссии ("+feeAsset+" "+quota.withdrawFee+").",row.order_id).run();
+          continue;
+        }
+        await env.DB.prepare("UPDATE exchange_orders SET payout_status='withdrawal_submitting',payout_amount=?,payout_error=NULL WHERE order_id=? AND status='paid_waiting_conversion'").bind(amount,row.order_id).run();
+        stage = "withdrawal_submitting";
+        try {
+          const withdrawal = await xrPost<{withdrawalId?:string;status?:string;txHash?:string;txLink?:string}>(token,"/api/v1/accounts/funding/withdrawals",{
+            clientWithdrawalId:withdrawalClientId,network:"TON",asset:"USDT",address:row.address,amount,comment:"Exchange order "+row.order_id.slice(0,12)
+          });
+          const status = (withdrawal.status ?? "").toUpperCase();
+          if (status === "COMPLETED") {
+            await finishExternalPayout(env,{...row,quoted_amount:amount},withdrawal.txHash,withdrawal.txLink);
+            continue;
+          }
+          if (status === "FAIL") {
+            await env.DB.prepare("UPDATE exchange_orders SET payout_status='failed',payout_error='xRocket отклонил вывод.' WHERE order_id=?").bind(row.order_id).run();
+            await notifyAdmin(env,"❌ xRocket отклонил автоматический вывод USDT. Заявка: "+row.order_id);
+            continue;
+          }
+          if (withdrawal.withdrawalId) await env.DB.prepare("UPDATE exchange_orders SET payout_withdrawal_id=? WHERE order_id=?").bind(withdrawal.withdrawalId,row.order_id).run();
+        } catch (error) {
+          await env.DB.prepare("UPDATE exchange_orders SET payout_error=? WHERE order_id=?").bind(String(error).slice(0,500),row.order_id).run();
+        }
+      } else if (stage === "withdrawal_submitting") {
+        let withdrawal: {withdrawalId?:string;status?:string;txHash?:string;txLink?:string}|null = null;
+        try {
+          withdrawal = await xrGet(token,"/api/v1/accounts/funding/withdrawal?clientWithdrawalId="+encodeURIComponent(withdrawalClientId));
+        } catch { continue; }
+        const status = (withdrawal.status ?? "").toUpperCase();
+        if (status === "COMPLETED") {
+          await finishExternalPayout(env,{...row,quoted_amount:row.quoted_amount},withdrawal.txHash,withdrawal.txLink);
+        } else if (status === "FAIL") {
+          await env.DB.prepare("UPDATE exchange_orders SET payout_status='failed',payout_error='xRocket сообщил FAIL по выводу.' WHERE order_id=?").bind(row.order_id).run();
+          await notifyAdmin(env,"❌ Автовыплата USDT завершилась ошибкой xRocket. Заявка: "+row.order_id);
+          await notifyUser(env,row.user_id,"⚠️ Не удалось завершить вывод USDT. Администратор проверит заявку; повторная отправка автоматически не запускается.");
+        }
+      }
+    } catch (error) {
+      console.error("External USDT/TON payout processing failed",row.order_id,error);
+      await env.DB.prepare("UPDATE exchange_orders SET payout_error=? WHERE order_id=?").bind(String(error).slice(0,500),row.order_id).run();
+    }
+  }
+}
+
 export async function runTonAuto(env: Env): Promise<void> {
   await ensureTables(env);
   const state = await env.DB.prepare("SELECT enabled,last_lt FROM ton_auto_state WHERE id=1").first<{enabled:number;last_lt:string}>();
@@ -183,6 +322,7 @@ export async function runTonAuto(env: Env): Promise<void> {
       await env.DB.prepare("UPDATE ton_auto_deposits SET error=?,updated_at=CURRENT_TIMESTAMP WHERE tx_hash=?").bind(String(error).slice(0,500),row.tx_hash).run();
     }
   }
+  await processExternalUsdtPayouts(env,env.XROCKET_MAINNET_API_TOKEN);
 }
 
 export function registerTonAutoHandlers(bot: Bot): void {
