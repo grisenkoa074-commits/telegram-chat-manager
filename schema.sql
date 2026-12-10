@@ -208,6 +208,11 @@ CREATE TABLE IF NOT EXISTS exchange_orders (
   status TEXT NOT NULL DEFAULT 'pending_payment',
   telegram_payment_charge_id TEXT UNIQUE,
   payout_amount TEXT,
+  payout_status TEXT,
+  payout_client_id TEXT,
+  payout_withdrawal_id TEXT,
+  payout_tx_hash TEXT,
+  payout_error TEXT,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   paid_at TEXT,
   completed_at TEXT
