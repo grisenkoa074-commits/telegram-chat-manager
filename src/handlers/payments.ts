@@ -1,5 +1,4 @@
 import type { Bot } from "grammy";
-import { InlineKeyboard } from "grammy";
 import type { AppContext } from "../types";
 
 const PREMIUM_STARS = 50;
