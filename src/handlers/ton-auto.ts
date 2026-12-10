@@ -393,6 +393,97 @@ async function processWalletWithdrawals(env: Env, token: string): Promise<void> 
   }
 }
 
+async function processInternalExchangeOrders(env: Env, token: string): Promise<void> {
+  const rows = await env.DB.prepare(
+    "SELECT order_id,user_id,asset,quoted_amount,quote_price,payout_status,payout_client_id,payout_amount FROM exchange_orders WHERE status='paid_waiting_conversion' AND destination='internal' AND (payout_status IS NULL OR payout_status IN ('waiting_trading','buy_submitting','buy_pending','ready_credit')) ORDER BY created_at ASC LIMIT 20"
+  ).all<{order_id:string;user_id:number;asset:string;quoted_amount:string|null;quote_price:string|null;payout_status:string|null;payout_client_id:string|null;payout_amount:string|null}>();
+
+  for (const row of rows.results) {
+    try {
+      let stage = row.payout_status ?? "waiting_trading";
+      const clientOrderId = row.payout_client_id ?? safeId("exbuy-",row.order_id);
+      if (!row.quoted_amount || !Number.isFinite(Number(row.quoted_amount)) || Number(row.quoted_amount) <= 0) {
+        await env.DB.prepare("UPDATE exchange_orders SET payout_status='invalid_quote',payout_error='Некорректная котировка заявки.' WHERE order_id=? AND status='paid_waiting_conversion'").bind(row.order_id).run();
+        continue;
+      }
+
+      if (stage === "waiting_trading") {
+        const usdtAvailable = await getAssetBalance(token,"trading","USDT");
+        const requiredUsdt = row.asset === "USDT"
+          ? Number(row.quoted_amount)
+          : Number(row.quoted_amount) * Number(row.quote_price ?? "0") * 1.03;
+        if (!Number.isFinite(requiredUsdt) || requiredUsdt <= 0 || usdtAvailable + 1e-9 < requiredUsdt) continue;
+
+        const claimed = await env.DB.prepare(
+          "UPDATE exchange_orders SET payout_status=?,payout_client_id=?,payout_error=NULL WHERE order_id=? AND status='paid_waiting_conversion' AND destination='internal' AND (payout_status IS NULL OR payout_status='waiting_trading')"
+        ).bind(row.asset === "USDT" ? "ready_credit" : "buy_submitting",clientOrderId,row.order_id).run();
+        if (claimed.meta.changes !== 1) continue;
+        stage = row.asset === "USDT" ? "ready_credit" : "buy_submitting";
+      }
+
+      if (stage === "buy_submitting" || stage === "buy_pending") {
+        let order: XrOrder | null = null;
+        if (stage === "buy_submitting") {
+          try {
+            order = await xrGet<XrOrder>(token,"/api/v1/order?clientOrderId="+encodeURIComponent(clientOrderId));
+          } catch {
+            try {
+              order = await xrPost<XrOrder>(token,"/api/v1/orders",{
+                symbol: row.asset+"-USDT",side:"buy",type:"market",size:row.quoted_amount,
+                timeInForce:"IOC",clientOrderId
+              });
+            } catch (error) {
+              await env.DB.prepare("UPDATE exchange_orders SET payout_error=? WHERE order_id=? AND payout_status='buy_submitting'")
+                .bind(String(error).slice(0,500),row.order_id).run();
+              continue;
+            }
+          }
+        } else {
+          try { order = await xrGet<XrOrder>(token,"/api/v1/order?clientOrderId="+encodeURIComponent(clientOrderId)); }
+          catch { continue; }
+        }
+        if (!order) continue;
+        const status = (order.status ?? "").toLowerCase();
+        if (["pending","sending","working","new","partially_filled"].includes(status)) {
+          await env.DB.prepare("UPDATE exchange_orders SET payout_status='buy_pending',payout_error=NULL WHERE order_id=? AND payout_status IN ('buy_submitting','buy_pending')").bind(row.order_id).run();
+          continue;
+        }
+        const filled = Number(order.dealSize ?? "0");
+        if (!Number.isFinite(filled) || filled <= 0) {
+          await env.DB.prepare("UPDATE exchange_orders SET payout_status='buy_failed',payout_error=? WHERE order_id=? AND payout_status IN ('buy_submitting','buy_pending')")
+            .bind("xRocket не исполнил рыночную покупку; требуется проверка администратора.",row.order_id).run();
+          await notifyAdmin(env,"⚠️ Не исполнена покупка "+row.asset+" по заявке "+row.order_id+". Проверь xRocket.");
+          continue;
+        }
+        await env.DB.prepare("UPDATE exchange_orders SET payout_status='ready_credit',payout_amount=?,payout_error=NULL WHERE order_id=? AND payout_status IN ('buy_submitting','buy_pending')")
+          .bind(String(filled),row.order_id).run();
+        stage = "ready_credit";
+      }
+
+      if (stage === "ready_credit") {
+        const actualAmount = row.asset === "USDT" ? row.quoted_amount : row.payout_amount;
+        if (!actualAmount || !Number.isFinite(Number(actualAmount)) || Number(actualAmount) <= 0) continue;
+        const results = await env.DB.batch([
+          env.DB.prepare("INSERT OR IGNORE INTO wallet_ledger(user_id,asset,amount,entry_type,reference_id) SELECT user_id,asset,?,'stars_exchange',order_id FROM exchange_orders WHERE order_id=? AND status='paid_waiting_conversion' AND payout_status='ready_credit'")
+            .bind(actualAmount,row.order_id),
+          env.DB.prepare("INSERT INTO wallet_balances(user_id,asset,amount) SELECT user_id,asset,amount FROM wallet_ledger WHERE entry_type='stars_exchange' AND reference_id=? AND changes()=1 ON CONFLICT(user_id,asset) DO UPDATE SET amount=CAST(wallet_balances.amount AS REAL)+CAST(excluded.amount AS REAL),updated_at=CURRENT_TIMESTAMP")
+            .bind(row.order_id),
+          env.DB.prepare("UPDATE exchange_orders SET status='completed',payout_amount=?,payout_status='completed',payout_error=NULL,completed_at=CURRENT_TIMESTAMP WHERE order_id=? AND status='paid_waiting_conversion' AND payout_status='ready_credit'")
+            .bind(actualAmount,row.order_id)
+        ]);
+        if (results[2].meta.changes === 1) {
+          await notifyUser(env,row.user_id,"✅ Обмен завершён! На внутренний баланс зачислено "+actualAmount+" "+row.asset+". Открыть кошелёк: /wallet");
+          await notifyAdmin(env,"✅ Внутренний обмен Stars → "+row.asset+" завершён. Заявка: "+row.order_id+"; зачислено: "+actualAmount+" "+row.asset+".");
+        }
+      }
+    } catch (error) {
+      console.error("Internal Stars exchange processing failed",row.order_id,error);
+      await env.DB.prepare("UPDATE exchange_orders SET payout_error=? WHERE order_id=? AND status='paid_waiting_conversion'")
+        .bind(String(error).slice(0,500),row.order_id).run();
+    }
+  }
+}
+
 export async function runTonAuto(env: Env): Promise<void> {
   await ensureTables(env);
   const state = await env.DB.prepare("SELECT enabled,last_lt FROM ton_auto_state WHERE id=1").first<{enabled:number;last_lt:string}>();
