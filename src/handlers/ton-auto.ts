@@ -44,23 +44,34 @@ function nanoToTon(nano: string): string {
 function safeId(prefix: string, hash: string): string {
   return (prefix + hash.replace(/[^a-zA-Z0-9_-]/g, "")).slice(0, 64);
 }
-async function getTonTransactions(afterLt: string): Promise<TonTx[]> {
+async function tonFetch(url: string, apiKey?: string): Promise<Response> {
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (apiKey) headers["X-API-Key"] = apiKey;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const response = await fetch(url, { headers });
+    if (response.status !== 429 || attempt === 2) return response;
+    const retryAfter = Number(response.headers.get("Retry-After") ?? "1");
+    await new Promise(resolve => setTimeout(resolve, Math.max(1, retryAfter) * 1000));
+  }
+  throw new Error("TON Center rate limit");
+}
+async function getTonTransactions(afterLt: string, apiKey?: string): Promise<TonTx[]> {
   const url = new URL(TON_API + "/transactions");
   url.searchParams.set("account", TON_ADDRESS);
   url.searchParams.set("limit", "100");
   url.searchParams.set("sort", "asc");
   url.searchParams.set("start_lt", (BigInt(afterLt) + 1n).toString());
-  const response = await fetch(url.toString(), { headers: { Accept: "application/json" } });
+  const response = await tonFetch(url.toString(), apiKey);
   if (!response.ok) throw new Error("TON Center HTTP " + response.status);
   const data = await response.json() as { transactions?: TonTx[] };
   return data.transactions ?? [];
 }
-async function getLatestLt(): Promise<string> {
+async function getLatestLt(apiKey?: string): Promise<string> {
   const url = new URL(TON_API + "/transactions");
   url.searchParams.set("account", TON_ADDRESS);
   url.searchParams.set("limit", "1");
   url.searchParams.set("sort", "desc");
-  const response = await fetch(url.toString(), { headers: { Accept: "application/json" } });
+  const response = await tonFetch(url.toString(), apiKey);
   if (!response.ok) throw new Error("TON Center HTTP " + response.status);
   const data = await response.json() as { transactions?: TonTx[] };
   return data.transactions?.[0]?.lt ?? "0";
@@ -148,7 +159,7 @@ export async function runTonAuto(env: Env): Promise<void> {
   const state = await env.DB.prepare("SELECT enabled,last_lt FROM ton_auto_state WHERE id=1").first<{enabled:number;last_lt:string}>();
   if (!state?.enabled || !env.XROCKET_MAINNET_API_TOKEN) return;
 
-  const transactions = await getTonTransactions(state.last_lt);
+  const transactions = await getTonTransactions(state.last_lt, env.TONCENTER_API_KEY);
   const newer = transactions.filter(tx => tx.lt && BigInt(tx.lt) > BigInt(state.last_lt)).sort((a,b) => BigInt(a.lt!) < BigInt(b.lt!) ? -1 : 1);
   let cursor = state.last_lt;
   for (const tx of newer) {
@@ -191,7 +202,7 @@ export function registerTonAutoHandlers(bot: Bot): void {
         return;
       }
       try {
-        const lastLt = await getLatestLt();
+        const lastLt = await getLatestLt(ctx.env.TONCENTER_API_KEY);
         await ctx.env.DB.prepare("UPDATE ton_auto_state SET enabled=1,last_lt=?,updated_at=CURRENT_TIMESTAMP WHERE id=1").bind(lastLt).run();
         await ctx.reply("Автоматический мониторинг включён. Текущая история адреса зафиксирована как исходная точка; новые входящие TON будут автоматически конвертироваться в USDT.");
       } catch (error) {
