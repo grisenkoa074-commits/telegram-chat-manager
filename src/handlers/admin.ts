@@ -47,7 +47,6 @@ async function showHome(ctx: AppContext): Promise<void> {
 
 async function showMenu(ctx: AppContext): Promise<void> {
   const s = await getSettings(ctx.env, ctx.from!.id);
-  const premium = await hasPremiumAccess(ctx.env,ctx.from!.id);
   const text = [
     "⚙️ НАСТРОЙКИ СЕРВИСА",
     "Автоматические ответы отключены.",
