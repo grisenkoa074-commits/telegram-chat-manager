@@ -50,35 +50,51 @@ async function processUpdate(bot: Bot, env: Env, update: Update): Promise<void> 
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, executionCtx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
+
     if (url.pathname === "/health" && request.method === "GET") {
-      return json({ ok: true, service: "telegram-chat-manager", mode: "scheduled-polling" });
+      return json({ ok: true, service: "telegram-chat-manager", mode: "webhook" });
     }
+
+    if (url.pathname === "/setWebhook" && request.method === "POST") {
+      if (!env.WEBHOOK_SECRET || request.headers.get("Authorization") !== `Bearer ${env.WEBHOOK_SECRET}`) {
+        return json({ error: "Unauthorized" }, 401);
+      }
+      if (!env.BOT_TOKEN) return json({ error: "BOT_TOKEN is not configured" }, 500);
+
+      const bot = new Bot(env.BOT_TOKEN);
+      const webhookUrl = `${url.origin}/webhook`;
+      await bot.api.setWebhook(webhookUrl, {
+        secret_token: env.WEBHOOK_SECRET,
+        allowed_updates: [...ALLOWED_UPDATES]
+      });
+      return json({ ok: true, webhook: webhookUrl });
+    }
+
+    if (url.pathname === "/webhook" && request.method === "POST") {
+      if (!env.WEBHOOK_SECRET ||
+          request.headers.get("X-Telegram-Bot-Api-Secret-Token") !== env.WEBHOOK_SECRET) {
+        return json({ error: "Unauthorized" }, 401);
+      }
+
+      let update: Update;
+      try {
+        update = await request.json() as Update;
+      } catch {
+        return json({ error: "Invalid JSON" }, 400);
+      }
+
+      try {
+        const bot = createBot(env, executionCtx);
+        await processUpdate(bot, env, update);
+        return new Response("OK");
+      } catch (error) {
+        console.error("Webhook update failed", error);
+        return json({ error: "Update processing failed" }, 500);
+      }
+    }
+
     return json({ error: "Not found" }, 404);
-  },
-
-  async scheduled(_controller: ScheduledController, env: Env, executionCtx: ExecutionContext): Promise<void> {
-    if (!env.BOT_TOKEN) throw new Error("BOT_TOKEN is not configured");
-
-    const bot = createBot(env, executionCtx);
-
-    // Polling and webhooks cannot be active simultaneously. Keep webhook disabled.
-    await bot.api.deleteWebhook({ drop_pending_updates: false });
-
-    const latest = await env.DB.prepare(
-      "SELECT MAX(update_id) AS max_id FROM webhook_updates"
-    ).first<{ max_id: number | null }>();
-    const offset = (latest?.max_id ?? -1) + 1;
-
-    const updates = await bot.api.getUpdates({
-      offset,
-      timeout: 0,
-      allowed_updates: [...ALLOWED_UPDATES]
-    });
-
-    for (const update of updates) {
-      await processUpdate(bot, env, update);
-    }
   }
 };
