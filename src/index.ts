@@ -27,7 +27,7 @@ function createBot(env: Env, executionCtx: ExecutionContext): Bot {
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { "Content-Type": "application/json; charset=utf-8" }
+    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store, no-cache, must-revalidate" }
   });
 }
 
@@ -57,6 +57,7 @@ export default {
       const checks: Record<string, unknown> = {
         service: "telegram-chat-manager",
         mode: "webhook",
+        diagnosticVersion: "13f098c1",
         botTokenConfigured: Boolean(env.BOT_TOKEN),
         webhookSecretConfigured: Boolean(env.WEBHOOK_SECRET),
         adminIdConfigured: Boolean(env.ADMIN_ID)
