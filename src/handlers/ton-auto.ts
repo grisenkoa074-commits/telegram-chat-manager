@@ -316,11 +316,88 @@ async function processExternalUsdtPayouts(env: Env, token: string): Promise<void
   }
 }
 
+
+async function finishWalletWithdrawal(env: Env, row: {withdrawal_id:string;user_id:number;amount:string}, txHash?:string, txLink?:string): Promise<void> {
+  const result = await env.DB.prepare("UPDATE wallet_withdrawals SET status='completed',tx_hash=?,error=NULL,completed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE withdrawal_id=? AND status='withdrawal_submitting'")
+    .bind(txHash ?? null,row.withdrawal_id).run();
+  if (result.meta.changes !== 1) return;
+  const suffix = txLink ? "\nTX: "+txLink : txHash ? "\nTX: "+txHash : "";
+  await notifyUser(env,row.user_id,"✅ Вывод завершён: "+row.amount+" USDT в сети TON."+suffix);
+  await notifyAdmin(env,"✅ Автовыплата из внутреннего кошелька завершена.\nЗаявка: "+row.withdrawal_id+"\nСумма: "+row.amount+" USDT"+suffix);
+}
+async function refundWalletWithdrawal(env: Env, row: {withdrawal_id:string;user_id:number;amount:string}, reason:string): Promise<void> {
+  await env.DB.batch([
+    env.DB.prepare("UPDATE wallet_withdrawals SET status='failed',error=?,updated_at=CURRENT_TIMESTAMP WHERE withdrawal_id=? AND status IN ('queued','waiting_funds','withdrawal_submitting')").bind(reason,row.withdrawal_id),
+    env.DB.prepare("INSERT OR IGNORE INTO wallet_ledger(user_id,asset,amount,entry_type,reference_id) SELECT ?, 'USDT', ?, 'withdrawal_refund', ? WHERE changes()=1").bind(row.user_id,row.amount,row.withdrawal_id),
+    env.DB.prepare("INSERT INTO wallet_balances(user_id,asset,amount) SELECT user_id,asset,amount FROM wallet_ledger WHERE entry_type='withdrawal_refund' AND reference_id=? AND user_id=? AND changes()=1 ON CONFLICT(user_id,asset) DO UPDATE SET amount=CAST(wallet_balances.amount AS REAL)+CAST(excluded.amount AS REAL),updated_at=CURRENT_TIMESTAMP").bind(row.withdrawal_id,row.user_id)
+  ]);
+  const check = await env.DB.prepare("SELECT status FROM wallet_withdrawals WHERE withdrawal_id=?").bind(row.withdrawal_id).first<{status:string}>();
+  if (check?.status !== "failed") return;
+  const refund = await env.DB.prepare("SELECT 1 AS ok FROM wallet_ledger WHERE entry_type='withdrawal_refund' AND reference_id=? AND user_id=?").bind(row.withdrawal_id,row.user_id).first();
+  if (refund) {
+    await notifyUser(env,row.user_id,"⚠️ Вывод не выполнен. "+reason+" Сумма "+row.amount+" USDT возвращена на баланс.");
+    await notifyAdmin(env,"⚠️ Автовывод отклонён, средства возвращены. Заявка: "+row.withdrawal_id+"\nПричина: "+reason);
+  }
+}
+async function processWalletWithdrawals(env: Env, token: string): Promise<void> {
+  const rows = await env.DB.prepare("SELECT withdrawal_id,user_id,address,amount,status,client_withdrawal_id FROM wallet_withdrawals WHERE status IN ('queued','waiting_funds','withdrawal_submitting') ORDER BY created_at ASC LIMIT 10")
+    .all<{withdrawal_id:string;user_id:number;address:string;amount:string;status:string;client_withdrawal_id:string}>();
+  for (const row of rows.results) {
+    try {
+      if (row.status === "queued" || row.status === "waiting_funds") {
+        const quota = await xrGet<{availableAmount:string;precision:number;withdrawMinSize:string;withdrawFee:string;withdrawFeeAsset:string}>(token,"/api/v1/accounts/funding/withdrawal-quotas?network=TON&asset=USDT");
+        const amount = truncateDecimal(row.amount,quota.precision);
+        if (!Number.isFinite(Number(amount)) || Number(amount) < Number(quota.withdrawMinSize)) {
+          await refundWalletWithdrawal(env,row,"Сумма ниже минимального вывода xRocket: "+quota.withdrawMinSize+" USDT.");
+          continue;
+        }
+        const feeAsset = quota.withdrawFeeAsset;
+        const fee = Number(quota.withdrawFee ?? "0");
+        const feeBalance = feeAsset && feeAsset !== "USDT" ? await getAssetBalance(token,"funding",feeAsset) : Number.POSITIVE_INFINITY;
+        const needed = Number(amount) + (feeAsset === "USDT" ? fee : 0);
+        if (Number(quota.availableAmount) + 1e-9 < needed || feeBalance + 1e-9 < fee) {
+          await env.DB.prepare("UPDATE wallet_withdrawals SET status='waiting_funds',error=?,updated_at=CURRENT_TIMESTAMP WHERE withdrawal_id=? AND status IN ('queued','waiting_funds')")
+            .bind("Ожидание средств/комиссии на xRocket Funding ("+feeAsset+" "+quota.withdrawFee+").",row.withdrawal_id).run();
+          continue;
+        }
+        const claimed = await env.DB.prepare("UPDATE wallet_withdrawals SET status='withdrawal_submitting',amount=?,error=NULL,updated_at=CURRENT_TIMESTAMP WHERE withdrawal_id=? AND status IN ('queued','waiting_funds')")
+          .bind(amount,row.withdrawal_id).run();
+        if (claimed.meta.changes !== 1) continue;
+        try {
+          const result = await xrPost<{withdrawalId?:string;status?:string;txHash?:string;txLink?:string}>(token,"/api/v1/accounts/funding/withdrawals",{
+            clientWithdrawalId:row.client_withdrawal_id,network:"TON",asset:"USDT",address:row.address,amount,comment:"Wallet withdrawal "+row.withdrawal_id.slice(0,12)
+          });
+          const status = (result.status ?? "").toUpperCase();
+          if (result.withdrawalId) await env.DB.prepare("UPDATE wallet_withdrawals SET xrocket_withdrawal_id=? WHERE withdrawal_id=?").bind(result.withdrawalId,row.withdrawal_id).run();
+          if (status === "COMPLETED") await finishWalletWithdrawal(env,{...row,amount},result.txHash,result.txLink);
+          else if (status === "FAIL") await refundWalletWithdrawal(env,{...row,amount},"xRocket отклонил вывод.");
+        } catch (error) {
+          await env.DB.prepare("UPDATE wallet_withdrawals SET error=?,updated_at=CURRENT_TIMESTAMP WHERE withdrawal_id=?").bind(String(error).slice(0,500),row.withdrawal_id).run();
+        }
+      } else {
+        let result: {withdrawalId?:string;status?:string;txHash?:string;txLink?:string}|null = null;
+        try {
+          result = await xrGet(token,"/api/v1/accounts/funding/withdrawal?clientWithdrawalId="+encodeURIComponent(row.client_withdrawal_id));
+        } catch { continue; }
+        if (!result) continue;
+        const status = (result.status ?? "").toUpperCase();
+        if (status === "COMPLETED") await finishWalletWithdrawal(env,row,result.txHash,result.txLink);
+        else if (status === "FAIL") await refundWalletWithdrawal(env,row,"xRocket сообщил FAIL по выводу.");
+      }
+    } catch (error) {
+      console.error("Wallet USDT/TON withdrawal failed",row.withdrawal_id,error);
+      await env.DB.prepare("UPDATE wallet_withdrawals SET error=?,updated_at=CURRENT_TIMESTAMP WHERE withdrawal_id=?").bind(String(error).slice(0,500),row.withdrawal_id).run();
+    }
+  }
+}
+
 export async function runTonAuto(env: Env): Promise<void> {
   await ensureTables(env);
   const state = await env.DB.prepare("SELECT enabled,last_lt FROM ton_auto_state WHERE id=1").first<{enabled:number;last_lt:string}>();
-  if (!state?.enabled || !env.XROCKET_MAINNET_API_TOKEN) return;
+  if (!env.XROCKET_MAINNET_API_TOKEN) return;
 
+  await processWalletWithdrawals(env,env.XROCKET_MAINNET_API_TOKEN);
+  if (!state?.enabled) return;
   await processExternalUsdtPayouts(env,env.XROCKET_MAINNET_API_TOKEN);
   const transactions = await getTonTransactions(state.last_lt, env.TONCENTER_API_KEY);
   const newer = transactions.filter(tx => tx.lt && BigInt(tx.lt) > BigInt(state.last_lt)).sort((a,b) => BigInt(a.lt!) < BigInt(b.lt!) ? -1 : 1);
