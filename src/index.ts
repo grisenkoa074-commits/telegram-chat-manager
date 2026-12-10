@@ -134,7 +134,12 @@ export default {
         { command: "settings", description: "Настройки Chat Manager" },
         { command: "payzv", description: "Создать счёт в Telegram Stars" },
         { command: "invoice", description: "Создать криптоссылку на оплату" },
-        { command: "template_delete", description: "Удалить шаблон команды" }
+        { command: "template_delete", description: "Удалить шаблон команды" },
+        { command: "wallet", description: "Мой внутренний баланс" },
+        { command: "deposit", description: "Пополнить баланс криптовалютой" },
+        { command: "sendcheck", description: "Создать внутренний крипточек" },
+        { command: "redeem", description: "Получить крипточек на баланс" },
+        { command: "cancelcheck", description: "Отменить свой крипточек" }
       ];
       const adminCommands = [
         ...userCommands,
@@ -142,7 +147,8 @@ export default {
         { command: "users", description: "Список приглашённых пользователей" },
         { command: "revoke", description: "Отозвать доступ пользователя" },
         { command: "check", description: "Создать крипточек из баланса" },
-        { command: "balance", description: "Показать баланс Crypto Pay" }
+        { command: "balance", description: "Показать баланс Crypto Pay" },
+        { command: "walletusers", description: "Статистика внутренних балансов" }
       ];
       try {
         await bot.api.setMyCommands(userCommands, { scope: { type: "default" } });
