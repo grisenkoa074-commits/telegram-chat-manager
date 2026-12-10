@@ -62,7 +62,7 @@ async function getTonTransactions(afterLt: string, apiKey?: string): Promise<Ton
   url.searchParams.set("sort", "asc");
   url.searchParams.set("start_lt", (BigInt(afterLt) + 1n).toString());
   const response = await tonFetch(url.toString(), apiKey);
-  if (!response.ok) throw new Error("TON Center HTTP " + response.status);
+  if (!response.ok) throw new Error("TON Center HTTP " + response.status + ": " + (await response.text()).slice(0, 1000));
   const data = await response.json() as { transactions?: TonTx[] };
   return data.transactions ?? [];
 }
