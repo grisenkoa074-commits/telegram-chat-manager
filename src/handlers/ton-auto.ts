@@ -299,6 +299,7 @@ export async function runTonAuto(env: Env): Promise<void> {
   const state = await env.DB.prepare("SELECT enabled,last_lt FROM ton_auto_state WHERE id=1").first<{enabled:number;last_lt:string}>();
   if (!state?.enabled || !env.XROCKET_MAINNET_API_TOKEN) return;
 
+  await processExternalUsdtPayouts(env,env.XROCKET_MAINNET_API_TOKEN);
   const transactions = await getTonTransactions(state.last_lt, env.TONCENTER_API_KEY);
   const newer = transactions.filter(tx => tx.lt && BigInt(tx.lt) > BigInt(state.last_lt)).sort((a,b) => BigInt(a.lt!) < BigInt(b.lt!) ? -1 : 1);
   let cursor = state.last_lt;
