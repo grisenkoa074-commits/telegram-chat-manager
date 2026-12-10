@@ -94,7 +94,7 @@
     if (!isAdmin(ctx)) return;
     const rows = await ctx.env.DB.prepare("SELECT asset,amount FROM wallet_balances WHERE user_id=0 ORDER BY asset").all<{asset:string;amount:string}>();
     await ctx.reply(rows.results.length
-      ? "🏦 НАКОПЛЕННЫЕ КОМИССИИ БОТА\\n" + rows.results.map(r => `• ${r.asset}: ${r.amount}`).join("\\n")
+      ? "🏦 НАКОПЛЕННЫЕ КОМИССИИ БОТА\n" + rows.results.map(r => `• ${r.asset}: ${r.amount}`).join("\n")
       : "Комиссий пока нет.");
   });
 
