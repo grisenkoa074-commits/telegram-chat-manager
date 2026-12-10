@@ -33,6 +33,32 @@ async function createExchangeInvoice(ctx: AppContext, asset: ExchangeAsset, star
 }
 
 export function registerExchangeHandlers(bot: Bot): void {
+  bot.command("xrocketstatus", async raw => {
+    const ctx = raw as AppContext;
+    if (!isAdmin(ctx)) return;
+    if (!ctx.env.XROCKET_API_TOKEN) {
+      await ctx.reply("❌ Не найден секрет XROCKET_API_TOKEN в Cloudflare. Проверь имя секрета.");
+      return;
+    }
+    try {
+      const response = await fetch("https://exchange.api.testnet.xrocket.exchange/api/v1/accounts/trading/balances", {
+        method: "GET",
+        headers: { "Accept": "application/json", "Authorization": `Bearer ${ctx.env.XROCKET_API_TOKEN}` }
+      });
+      const body = await response.text();
+      if (!response.ok) {
+        console.error("xRocket Testnet API returned", response.status, body.slice(0, 500));
+        await ctx.reply(`❌ xRocket Testnet отклонил запрос. HTTP ${response.status}. Проверь, что токен именно от @xrocket_testnet_bot и секрет сохранён без пробелов.`);
+        return;
+      }
+      let formatted = body;
+      try { formatted = JSON.stringify(JSON.parse(body), null, 2); } catch { /* keep raw response */ }
+      await ctx.reply("✅ Подключение к xRocket Testnet работает. Получен ответ балансов (только чтение):\\n\\n" + formatted.slice(0, 3000));
+    } catch (error) {
+      console.error("xRocket Testnet connection failed", error);
+      await ctx.reply("❌ Не удалось связаться с xRocket Testnet. Попробуй позже.");
+    }
+  });
   bot.command("exchange", async raw => {
     const ctx=raw as AppContext;
     if(ctx.chat?.type!=="private"||!ctx.from)return;
