@@ -4,6 +4,7 @@ import type { AppContext, Env } from "./types";
 import { registerBusinessHandlers } from "./handlers/business";
 import { registerAdminHandlers } from "./handlers/admin";
 import { registerPaymentHandlers } from "./handlers/payments";
+import { registerCryptoPayHandlers } from "./handlers/crypto-pay";
 
 const ALLOWED_UPDATES = [
   "message",
@@ -23,6 +24,7 @@ async function createBot(env: Env, executionCtx: ExecutionContext): Promise<Bot>
     await next();
   });
   registerPaymentHandlers(bot);
+  registerCryptoPayHandlers(bot);
   registerAdminHandlers(bot);
   registerBusinessHandlers(bot);
   return bot;
