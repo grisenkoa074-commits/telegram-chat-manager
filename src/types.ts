@@ -7,8 +7,6 @@ export interface Env {
   OPENAI_API_KEY: string;
   OPENAI_BASE_URL?: string;
   OPENAI_MODEL?: string;
-  WEBHOOK_SECRET: string;
-  PUBLIC_URL?: string;
   LEADS_CHAT_ID?: string;
 }
 
