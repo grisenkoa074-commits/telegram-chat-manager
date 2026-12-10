@@ -75,8 +75,8 @@ export function registerPaymentHandlers(bot: Bot): void {
       catch(error) { console.error("Could not notify about Stars deposit",error); }
       return;
     }
-    const exchange = await ctx.env.DB.prepare("SELECT order_id,user_id,asset,stars_amount,destination,address,status FROM exchange_orders WHERE payload=?")
-      .bind(payment.invoice_payload).first<{order_id:string;user_id:number;asset:string;stars_amount:number;destination:string;address:string|null;status:string}>();
+    const exchange = await ctx.env.DB.prepare("SELECT order_id,user_id,asset,stars_amount,destination,address,quoted_amount,status FROM exchange_orders WHERE payload=?")
+      .bind(payment.invoice_payload).first<{order_id:string;user_id:number;asset:string;stars_amount:number;destination:string;address:string|null;quoted_amount:string|null;status:string}>();
     if (exchange) {
       if (exchange.user_id!==ctx.from.id || exchange.status!=="pending_payment" || payment.currency!=="XTR" || payment.total_amount!==exchange.stars_amount) {
         console.error("Unexpected exchange Stars payment", {userId:ctx.from.id,payload:payment.invoice_payload});
