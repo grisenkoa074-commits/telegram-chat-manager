@@ -150,7 +150,8 @@ export default {
         ...userCommands,
         { command: "check", description: "Создать крипточек из баланса" },
         { command: "balance", description: "Показать баланс Crypto Pay" },
-        { command: "walletusers", description: "Статистика внутренних балансов" }
+        { command: "walletusers", description: "Статистика внутренних балансов" },
+        { command: "fees", description: "Накопленные комиссии бота" }
       ];
       try {
         await bot.api.setMyCommands(userCommands, { scope: { type: "default" } });
