@@ -15,6 +15,7 @@ async function canUseBot(ctx: AppContext): Promise<boolean> {
 
 function menu() {
   return new InlineKeyboard()
+    .webApp("👛 Открыть кошелёк", "https://telegram-chat-manager-bot.grisenkoa074.workers.dev/app").row()
     .text("🤖 ИИ: вкл/выкл", "toggle:ai").row()
     .text("✍️ Системный промпт", "input:prompt").row()
     .text("🕘 Рабочие часы", "input:hours")
