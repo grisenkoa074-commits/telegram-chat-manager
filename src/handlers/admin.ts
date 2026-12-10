@@ -48,7 +48,7 @@ async function showHome(ctx: AppContext): Promise<void> {
     premium ? "⭐ Полный доступ активирован навсегда." : "🔒 Бесплатно: базовый кошелёк. Полный доступ к ИИ и мониторингу сообщений — 50 Stars один раз, навсегда.",
     "",
     "Выбери нужный раздел ниже."
-  ].join("\\n");
+  ].join("\n");
   if(ctx.callbackQuery) await ctx.editMessageText(body,{reply_markup:homeMenu()});
   else await ctx.reply(body,{reply_markup:homeMenu()});
 }
@@ -94,7 +94,7 @@ async function showMenu(ctx: AppContext): Promise<void> {
   );
   const body = text.join("\n");
   if (ctx.callbackQuery) await ctx.editMessageText(body, { reply_markup: settingsMenu() });
-  else await ctx.reply(body, { reply_markup: menu() });
+  else await ctx.reply(body, { reply_markup: settingsMenu() });
 }
 
 export function registerAdminHandlers(bot: Bot): void {
