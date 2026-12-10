@@ -14,6 +14,7 @@ function validStars(value: string): number | null {
   return Number.isSafeInteger(amount) && amount >= 1 && amount <= 1000000 ? amount : null;
 }
 type OrderBookResponse = { asks?: Array<[string, string]>; result?: { asks?: Array<[string, string]> } };
+type TradeFeesResponse = { fees?: Array<{ symbol?: string; standard?: { taker?: string } }> };
 
 async function getExchangeQuote(ctx: AppContext, asset: ExchangeAsset, stars: number): Promise<{ amount: string; usdValue: number; price: number; markupPct: number } | null> {
   const rateRow = await ctx.env.DB.prepare("SELECT value FROM settings WHERE key='stars_usd_rate'").first<{ value: string }>();
@@ -25,13 +26,21 @@ async function getExchangeQuote(ctx: AppContext, asset: ExchangeAsset, stars: nu
   const spendableUsd = usdValue / (1 + markupPct / 100);
   if (asset === "USDT") return { amount: spendableUsd.toFixed(8).replace(/0+$/, "").replace(/\.$/, ""), usdValue, price: 1, markupPct };
   const symbol = asset + "-USDT";
-  const url = "https://exchange.api.testnet.xrocket.exchange/api/v1/orderbook?symbol=" + encodeURIComponent(symbol) + "&depth=100";
-  const response = await fetch(url, { headers: { Accept: "application/json" } });
+  const [bookResponse, feeResponse] = await Promise.all([
+    fetch("https://exchange.api.testnet.xrocket.exchange/api/v1/orderbook?symbol=" + encodeURIComponent(symbol) + "&depth=100", { headers: { Accept: "application/json" } }),
+    fetch("https://exchange.api.testnet.xrocket.exchange/api/v1/trade-fees?symbols=" + encodeURIComponent(symbol), { headers: { Accept: "application/json" } })
+  ]);
+  if (!feeResponse.ok) throw new Error("xRocket trade fees HTTP " + feeResponse.status);
+  const feeData = await feeResponse.json() as TradeFeesResponse;
+  const takerFee = Number(feeData.fees?.find(item => item.symbol === symbol)?.standard?.taker);
+  if (!Number.isFinite(takerFee) || takerFee < 0 || takerFee > 0.1) return null;
+  if (!bookResponse.ok) throw new Error("xRocket orderbook HTTP " + bookResponse.status);
+  const response = bookResponse;
   if (!response.ok) throw new Error("xRocket orderbook HTTP " + response.status);
   const data = await response.json() as OrderBookResponse;
   const asks = data.asks ?? data.result?.asks ?? [];
   if (!asks.length) return null;
-  let remainingUsd = spendableUsd, received = 0, totalCost = 0;
+  const tradeBudget = spendableUsd / (1 + takerFee);\n  let remainingUsd = tradeBudget, received = 0, totalCost = 0;
   for (const [priceText, sizeText] of asks) {
     const price = Number(priceText), size = Number(sizeText);
     if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(size) || size <= 0) continue;
@@ -54,7 +63,7 @@ async function createExchangeInvoice(ctx: AppContext, asset: ExchangeAsset, star
   const destinationText = destination === "internal" ? "внутренний баланс бота" : "внешний кошелёк";
   try {
     await ctx.api.sendInvoice(ctx.chat.id,"Обмен Telegram Stars → "+asset,
-      `Заявка на обмен ${stars} Stars в ${asset}. Расчётная сумма: ${quote.amount} ${asset}. Маржа сервиса: ${quote.markupPct}%. Получение: ${destinationText}. Комиссия биржи и изменение стакана могут повлиять на фактическую сумму; зачисление после конвертации Stars владельцем сервиса.`,
+      `Заявка на обмен ${stars} Stars в ${asset}. Расчётная сумма: ${quote.amount} ${asset}. Маржа сервиса: ${quote.markupPct}%. Получение: ${destinationText}. Комиссия taker xRocket учтена по опубликованной ставке; изменение стакана может повлиять на фактическую сумму. Зачисление после конвертации Stars владельцем сервиса.`,
       payload,"XTR",[{label:`Заявка на обмен в ${asset}`,amount:stars}],{provider_token:""});
   } catch (error) {
     await ctx.env.DB.prepare("UPDATE exchange_orders SET status='invoice_error' WHERE order_id=? AND status='pending_payment'").bind(orderId).run();
@@ -180,7 +189,7 @@ export function registerExchangeHandlers(bot: Bot): void {
       const rateText = draft.asset === "USDT"
         ? "Цена USDT принята за 1 USD (ориентир)"
         : `Средняя цена покупки по стакану: ${quote.price.toFixed(8)} USDT`;
-      await ctx.reply(`📊 ПРЕДВАРИТЕЛЬНЫЙ РАСЧЁТ\n\nОплата: ${amount} Stars\nКурс Stars: 1 Star = ${(quote.usdValue / amount).toFixed(4)} USD\nСтоимость: ≈ ${quote.usdValue.toFixed(4)} USD\n${rateText}\n\nОриентировочно к получению с маржой ${quote.markupPct}%: ${quote.amount} ${draft.asset}\n\nКуда зачислить ${draft.asset}?\n\nВажно: расчёт учитывает уровни ASK в стакане и маржу сервиса. Комиссия биржи и изменение стакана могут повлиять на фактическую сумму; итог подтверждается после конвертации.`,{reply_markup:keyboard});
+      await ctx.reply(`📊 ПРЕДВАРИТЕЛЬНЫЙ РАСЧЁТ\n\nОплата: ${amount} Stars\nКурс Stars: 1 Star = ${(quote.usdValue / amount).toFixed(4)} USD\nСтоимость: ≈ ${quote.usdValue.toFixed(4)} USD\n${rateText}\n\nОриентировочно к получению с маржой ${quote.markupPct}%: ${quote.amount} ${draft.asset}\n\nКуда зачислить ${draft.asset}?\n\nВажно: расчёт учитывает уровни ASK в стакане, комиссию taker xRocket и маржу сервиса. Изменение стакана может повлиять на фактическую сумму; итог подтверждается после конвертации.`,{reply_markup:keyboard});
       return;
     }
     if(draft.stage==="address"){
