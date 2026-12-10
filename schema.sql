@@ -146,3 +146,23 @@ CREATE TABLE IF NOT EXISTS internal_checks (
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   redeemed_at TEXT
 );
+
+
+-- Lifetime premium unlocks and idempotent Telegram Stars receipts.
+CREATE TABLE IF NOT EXISTS premium_access (
+  user_id INTEGER PRIMARY KEY,
+  purchased_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  telegram_payment_charge_id TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS stars_payments (
+  telegram_payment_charge_id TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL,
+  amount INTEGER NOT NULL,
+  currency TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS internal_check_fees (
+  check_id TEXT PRIMARY KEY,
+  fee_amount TEXT NOT NULL DEFAULT '0'
+);
