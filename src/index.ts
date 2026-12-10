@@ -141,7 +141,7 @@ export default {
         { command: "invoice", description: "Создать криптоссылку на оплату" },
         { command: "template_delete", description: "Удалить шаблон команды" },
         { command: "wallet", description: "Мой внутренний баланс" },
-        { command: "deposit", description: "Пополнить баланс криптовалютой" },
+        { command: "deposit", description: "Пополнить баланс через Telegram Stars" },
         { command: "sendcheck", description: "Создать внутренний крипточек" },
         { command: "redeem", description: "Получить крипточек на баланс" },
         { command: "cancelcheck", description: "Отменить свой крипточек" }
@@ -151,7 +151,8 @@ export default {
         { command: "check", description: "Создать крипточек из баланса" },
         { command: "balance", description: "Показать баланс Crypto Pay" },
         { command: "walletusers", description: "Статистика внутренних балансов" },
-        { command: "fees", description: "Накопленные комиссии бота" }
+        { command: "fees", description: "Накопленные комиссии бота" },
+        { command: "starrate", description: "Курс Stars для пополнения баланса" }
       ];
       try {
         await bot.api.setMyCommands(userCommands, { scope: { type: "default" } });
