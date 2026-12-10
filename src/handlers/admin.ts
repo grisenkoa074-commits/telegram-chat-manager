@@ -2,7 +2,7 @@ import { Bot, InlineKeyboard } from "grammy";
 import type { AppContext } from "../types";
 import { sendSectionPhoto, replyErrorPhoto } from "../services/media";
 import {
-  deleteTemplate, getAdminState, getSettings, hasPremiumAccess, isAuthorizedUser,
+  deleteTemplate, getAdminState, getSettings, isAuthorizedUser,
   listTemplates, setAdminState, setSetting, upsertTemplate
 } from "../db/queries";
 
@@ -33,7 +33,6 @@ function homeMenu() {
 }
 
 async function showHome(ctx: AppContext): Promise<void> {
-  const premium = await hasPremiumAccess(ctx.env,ctx.from!.id);
   const body = [
     "👋 ДОБРО ПОЖАЛОВАТЬ!",
     "",

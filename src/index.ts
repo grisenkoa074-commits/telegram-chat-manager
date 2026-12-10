@@ -157,7 +157,6 @@ export default {
       const userCommands = [
         { command: "start", description: "Открыть главное меню" },
         { command: "settings", description: "Настройки Chat Manager" },
-        { command: "premium", description: "Купить полный доступ навсегда за 50 Stars" },
         { command: "invoice", description: "Создать криптоссылку на оплату" },
         { command: "template_delete", description: "Удалить шаблон команды" },
         { command: "wallet", description: "Мой внутренний баланс" },

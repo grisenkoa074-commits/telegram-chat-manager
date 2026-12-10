@@ -11,12 +11,6 @@ export async function isAuthorizedUser(_env: Env, _userId: number): Promise<bool
   return true;
 }
 
-export async function hasPremiumAccess(env: Env, userId: number): Promise<boolean> {
-  if (String(userId) === env.ADMIN_ID) return true;
-  const row = await env.DB.prepare("SELECT 1 AS active FROM premium_access WHERE user_id=?").bind(userId).first();
-  return Boolean(row);
-}
-
 export async function inviteUser(env: Env, userId: number, invitedBy: number): Promise<void> {
   await env.DB.prepare(`
     INSERT INTO authorized_users(telegram_user_id, invited_by, is_active)

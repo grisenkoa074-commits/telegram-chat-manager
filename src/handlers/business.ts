@@ -1,6 +1,6 @@
 import type { Bot } from "grammy";
 import type { AppContext } from "../types";
-import { findTemplate, getConnection, getHistory, getMessage, getSettings, hasPremiumAccess, isAuthorizedUser, saveConnection, saveLead, saveMessage, updateMessageText, deletedMessages } from "../db/queries";
+import { findTemplate, getConnection, getHistory, getMessage, getSettings, isAuthorizedUser, saveConnection, saveLead, saveMessage, updateMessageText, deletedMessages } from "../db/queries";
 
 function textOf(message: Record<string, any>): string {
   if (message.contact) {
@@ -83,7 +83,7 @@ export function registerBusinessHandlers(bot: Bot): void {
         await forwardLead(ctx, connection.owner_user_id, connectionId, message.chat.id, message.chat.first_name ?? "Клиент", message.chat.username ?? "", summary);
         return;
       }
-      if (command.startsWith("!") || (command.startsWith("/") && !["/stop_ai", "/start_ai", "/lead"].includes(command.split(/\s/)[0]))) {
+      if (command.startsWith("!") || (command.startsWith("/") && !["/lead"].includes(command.split(/\s/)[0]))) {
         const template = await findTemplate(ctx.env, connection.owner_user_id, command.split(/\s/)[0]);
         if (template) {
           try {
