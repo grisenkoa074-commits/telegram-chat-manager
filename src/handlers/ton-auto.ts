@@ -1,7 +1,7 @@
 import type { Bot } from "grammy";
 import type { AppContext, Env } from "../types";
 
-const TON_ADDRESS = "UQDLmlmuvpdWiP2rr9T9hiAfg7vv6FT77Dz4UBjf-FRaeMi";
+const TON_ADDRESS = "UQDLmlmuvpdWiP2rr9T9hiAfg7vv6FT77Dz4UBjf-FRaeMi0";
 const TON_API = "https://toncenter.com/api/v3";
 const XROCKET_API = "https://exchange.api.xrocket.exchange";
 
