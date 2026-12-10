@@ -1,6 +1,6 @@
 import { Bot } from "grammy";
 import type { Update } from "grammy/types";
-import type { AppContext, Env } from "./types";
+import type { Env } from "./types";
 import { registerBusinessHandlers } from "./handlers/business";
 import { registerAdminHandlers } from "./handlers/admin";
 import { registerPaymentHandlers } from "./handlers/payments";
@@ -74,6 +74,17 @@ async function processUpdate(bot: Bot, env: Env, update: Update): Promise<void> 
   try {
     await bot.handleUpdate(update);
   } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const isExpiredCallback =
+      Boolean(update.callback_query) &&
+      message.includes("answerCallbackQuery") &&
+      (message.includes("query is too old") || message.includes("query ID is invalid"));
+
+    if (isExpiredCallback) {
+      console.warn("Ignoring expired Telegram callback query", { updateId: update.update_id });
+      return;
+    }
+
     await env.DB.prepare("DELETE FROM webhook_updates WHERE update_id=?")
       .bind(update.update_id).run();
     throw error;
@@ -92,7 +103,7 @@ export default {
       const checks: Record<string, unknown> = {
         service: "telegram-chat-manager",
         mode: "webhook",
-        diagnosticVersion: "13f098c1",
+        diagnosticVersion: "13f098c2",
         botTokenConfigured: Boolean(env.BOT_TOKEN),
         webhookSecretConfigured: Boolean(env.WEBHOOK_SECRET),
         adminIdConfigured: Boolean(env.ADMIN_ID)
@@ -118,18 +129,11 @@ export default {
         checks.telegramApiError = error instanceof Error ? error.message : String(error);
       }
       try {
-        const lastError = await env.DB.prepare(
-          "SELECT error_name, error_message, update_id, created_at FROM webhook_errors ORDER BY id DESC LIMIT 1"
-        ).first();
-        checks.lastWebhookError = lastError ?? null;
-      } catch (error) {
-        checks.webhookErrorLogReadError = error instanceof Error ? error.message : String(error);
-      }
-      try {
         const lastEvent = await env.DB.prepare(
           "SELECT update_id, update_type, status, error_message, created_at FROM webhook_events ORDER BY id DESC LIMIT 1"
         ).first();
         checks.lastWebhookEvent = lastEvent ?? null;
+        checks.lastWebhookError = lastEvent && (lastEvent as {status?:string}).status === "error" ? lastEvent : null;
       } catch (error) {
         checks.webhookEventLogReadError = error instanceof Error ? error.message : String(error);
       }
@@ -172,7 +176,7 @@ export default {
       ];
       try {
         await bot.api.setMyCommands(userCommands, { scope: { type: "default" } });
-        if (env.ADMIN_ID && /^\d+$/.test(env.ADMIN_ID)) {
+        if (env.ADMIN_ID && /^\\d+$/.test(env.ADMIN_ID)) {
           await bot.api.setMyCommands(adminCommands, {
             scope: { type: "chat", chat_id: Number(env.ADMIN_ID) }
           });
