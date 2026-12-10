@@ -119,6 +119,29 @@ export function registerBusinessHandlers(bot: Bot): void {
         await notifyOwner(ctx, connection.user_chat_id, "ИИ снова включён для этого чата.");
         return;
       }
+      if (command === "/ai_status") {
+        const settings = await getSettings(ctx.env, connection.owner_user_id);
+        const premium = await hasPremiumAccess(ctx.env, connection.owner_user_id);
+        const paused = await isPaused(ctx.env, connectionId, message.chat.id);
+        const working = isWorkingTime(new Date(), {
+          start: settings.work_start, end: settings.work_end, timezone: settings.timezone
+        });
+        const status = [
+          "🤖 ДИАГНОСТИКА ИИ В ЭТОМ ЧАТЕ",
+          `Business-подключение: ${connection.is_enabled ? "активно" : "отключено"}`,
+          `Глобальный ИИ: ${settings.ai_enabled ? "включён" : "выключен"}`,
+          `Пауза чата: ${paused ? "включена" : "нет"}`,
+          `Premium: ${premium ? "активен" : "не активирован"}`,
+          `OpenAI API key: ${ctx.env.OPENAI_API_KEY ? "настроен" : "НЕ НАСТРОЕН"}`,
+          `Модель: ${ctx.env.OPENAI_MODEL || "gpt-4o-mini"}`,
+          `Рабочее время: ${working ? "сейчас" : "сейчас вне графика"} (${settings.work_start}–${settings.work_end}, ${settings.timezone})`,
+          `Режим вне графика: ${settings.schedule_mode === "ai" ? "ИИ отвечает" : "автоответ вместо ИИ"}`,
+          "",
+          "Для снятия паузы: /start_ai. Для паузы: /stop_ai."
+        ].join("\\n");
+        await notifyOwner(ctx, connection.user_chat_id, status);
+        return;
+      }
       if (command === "/lead") {
         const history = await getHistory(ctx.env, connectionId, message.chat.id);
         const summary = history.map(m => `${m.direction === "in" ? "Клиент" : "Менеджер"}: ${m.text}`).join("\n").slice(-2500);
@@ -150,7 +173,6 @@ export function registerBusinessHandlers(bot: Bot): void {
           senderId: sender?.id, senderName: sender?.first_name, username: sender?.username,
           direction: "out", text: incomingText || "[медиа от владельца]", media: ownerMedia
         });
-        await setPaused(ctx.env, connectionId, message.chat.id, true);
       }
       return;
     }
