@@ -177,6 +177,8 @@ CREATE TABLE IF NOT EXISTS stars_deposits (
   stars_amount INTEGER NOT NULL,
   status TEXT NOT NULL DEFAULT 'pending',
   telegram_payment_charge_id TEXT UNIQUE,
+  quoted_usd_rate TEXT,
+  markup_pct TEXT,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   paid_at TEXT
 );
