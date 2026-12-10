@@ -226,7 +226,7 @@ async function processExternalUsdtPayouts(env: Env, token: string): Promise<void
       } else if (stage === "funding_transfer_submitting") {
         let transfer: {transferId?:string;status?:string}|null = null;
         try {
-          transfer = await xrGet(token,"/api/v1/accounts/transfer?clientTransferId="+encodeURIComponent(transferClientId));
+          transfer = await xrGet<{transferId?:string;status?:string}>(token,"/api/v1/accounts/transfer?clientTransferId="+encodeURIComponent(transferClientId));
         } catch { continue; }
         if ((transfer.status ?? "").toLowerCase() === "completed") {
           await env.DB.prepare("UPDATE exchange_orders SET payout_status='withdrawal_ready',payout_error=NULL WHERE order_id=?").bind(row.order_id).run();
@@ -276,7 +276,7 @@ async function processExternalUsdtPayouts(env: Env, token: string): Promise<void
       } else if (stage === "withdrawal_submitting") {
         let withdrawal: {withdrawalId?:string;status?:string;txHash?:string;txLink?:string}|null = null;
         try {
-          withdrawal = await xrGet(token,"/api/v1/accounts/funding/withdrawal?clientWithdrawalId="+encodeURIComponent(withdrawalClientId));
+          withdrawal = await xrGet<{withdrawalId?:string;status?:string;txHash?:string;txLink?:string}>(token,"/api/v1/accounts/funding/withdrawal?clientWithdrawalId="+encodeURIComponent(withdrawalClientId));
         } catch { continue; }
         const status = (withdrawal.status ?? "").toUpperCase();
         if (status === "COMPLETED") {
