@@ -29,6 +29,20 @@ header{display:flex;align-items:center;justify-content:space-between;margin:4px 
 <section id="withdrawalsView" class="hidden"><div class="panel" id="withdrawalsList"><div class="empty">Загрузка заявок…</div></div></section>
 <div class="notice">Перед отправкой внимательно проверьте сеть и адрес. Сейчас автоматический вывод из этого интерфейса доступен для USDT в сети TON. Пополнение через Stars или Crypto Bot зачисляется после подтверждения платежа.</div>
 <script>
+(function(){
+  function showBootError(message){
+    var status=document.getElementById("status");
+    var balances=document.getElementById("balances");
+    if(status) status.textContent="Ошибка интерфейса";
+    if(balances) balances.textContent="Не удалось запустить интерфейс: "+String(message||"неизвестная ошибка");
+  }
+  window.addEventListener("error",function(event){showBootError(event.message||"ошибка JavaScript");});
+  window.addEventListener("unhandledrejection",function(event){showBootError(event.reason&&event.reason.message||event.reason||"ошибка запроса");});
+  var status=document.getElementById("status");
+  if(status) status.textContent="Интерфейс запущен";
+})();
+</script>
+<script>
 const tg=window.Telegram?.WebApp;tg?.ready();tg?.expand();const initData=tg?.initData||"";
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 async function api(path,body){const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),15000);try{const r=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json","Authorization":"tma "+initData},body:JSON.stringify(body||{}),signal:controller.signal,cache:"no-store"});const raw=await r.text();let d;try{d=JSON.parse(raw)}catch{throw new Error("Сервер вернул некорректный ответ ("+r.status+").")}if(!r.ok)throw new Error(d.error||("Ошибка API "+r.status));return d}catch(e){if(e&&e.name==="AbortError")throw new Error("Сервер не ответил за 15 секунд. Проверьте соединение и Worker.");throw e}finally{clearTimeout(timer)}}
@@ -72,6 +86,19 @@ async function verifyInitData(initData: string, botToken: string): Promise<Recor
   return Object.fromEntries(params.entries());
 }
 
+async function ensureWalletSchema(env: Env): Promise<void> {
+  await env.DB.batch([
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS wallet_balances (user_id INTEGER NOT NULL, asset TEXT NOT NULL, amount TEXT NOT NULL DEFAULT '0', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(user_id,asset))"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS wallet_ledger (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, asset TEXT NOT NULL, amount TEXT NOT NULL, entry_type TEXT NOT NULL, reference_id TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(entry_type,reference_id,user_id))"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS crypto_deposits (invoice_id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, asset TEXT NOT NULL, amount TEXT NOT NULL, payload TEXT NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT 'pending', paid_asset TEXT, paid_amount TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, paid_at TEXT)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS wallet_addresses (id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, label TEXT NOT NULL, asset TEXT NOT NULL, network TEXT NOT NULL, address TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(user_id,asset,network,address))"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS wallet_withdrawals (withdrawal_id TEXT PRIMARY KEY,user_id INTEGER NOT NULL,asset TEXT NOT NULL,network TEXT NOT NULL,address TEXT NOT NULL,amount TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'queued',client_withdrawal_id TEXT NOT NULL UNIQUE,xrocket_withdrawal_id TEXT,tx_hash TEXT,error TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,completed_at TEXT)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS internal_checks (check_id TEXT PRIMARY KEY,code TEXT NOT NULL UNIQUE,creator_id INTEGER NOT NULL,redeemed_by INTEGER,asset TEXT NOT NULL,amount TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'active',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,redeemed_at TEXT)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS internal_check_fees (check_id TEXT PRIMARY KEY,fee_amount TEXT NOT NULL DEFAULT '0')"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS stars_deposits (payload TEXT PRIMARY KEY,user_id INTEGER NOT NULL,asset TEXT NOT NULL CHECK(asset IN ('USD','USDT')),amount TEXT NOT NULL,stars_amount INTEGER NOT NULL,status TEXT NOT NULL DEFAULT 'pending',telegram_payment_charge_id TEXT UNIQUE,quoted_usd_rate TEXT,markup_pct TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,paid_at TEXT)")
+  ]);
+}
+
 async function authorizedUser(request: Request, env: Env): Promise<number | null> {
   const auth=request.headers.get("Authorization")||"";
   if(!auth.startsWith("tma "))return null;
@@ -104,6 +131,7 @@ export async function handleWalletAppRequest(request:Request,env:Env):Promise<Re
   if(request.method!=="POST")return json({error:"Method not allowed"},405);
   const userId=await authorizedUser(request,env);
   if(!userId)return json({error:"Не удалось проверить Telegram. Откройте Mini App из меню бота."},401);
+  try { await ensureWalletSchema(env); } catch (error) { console.error("Wallet schema initialization failed", error); return json({error:"Не удалось подготовить таблицы кошелька в базе данных. Проверьте D1."},503); }
   if(url.pathname==="/api/address-book"){
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS wallet_addresses (id TEXT PRIMARY KEY,user_id INTEGER NOT NULL,label TEXT NOT NULL,asset TEXT NOT NULL,network TEXT NOT NULL,address TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(user_id,asset,network,address))").run();
     const rows=await env.DB.prepare("SELECT id,label,asset,network,address FROM wallet_addresses WHERE user_id=? ORDER BY created_at DESC LIMIT 50").bind(userId).all<{id:string;label:string;asset:string;network:string;address:string}>();
