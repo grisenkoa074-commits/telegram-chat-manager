@@ -5,6 +5,7 @@ export interface Env {
   BOT_TOKEN: string;
   ADMIN_ID: string;
   OPENAI_API_KEY: string;
+  WEBHOOK_SECRET: string;
   OPENAI_BASE_URL?: string;
   OPENAI_MODEL?: string;
   LEADS_CHAT_ID?: string;
