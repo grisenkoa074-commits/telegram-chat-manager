@@ -35,9 +35,7 @@ async function getExchangeQuote(ctx: AppContext, asset: ExchangeAsset, stars: nu
   const takerFee = Number(feeData.fees?.find(item => item.symbol === symbol)?.standard?.taker);
   if (!Number.isFinite(takerFee) || takerFee < 0 || takerFee > 0.1) return null;
   if (!bookResponse.ok) throw new Error("xRocket orderbook HTTP " + bookResponse.status);
-  const response = bookResponse;
-  if (!response.ok) throw new Error("xRocket orderbook HTTP " + response.status);
-  const data = await response.json() as OrderBookResponse;
+  const data = await bookResponse.json() as OrderBookResponse;
   const asks = data.asks ?? data.result?.asks ?? [];
   if (!asks.length) return null;
   const tradeBudget = spendableUsd / (1 + takerFee);\n  let remainingUsd = tradeBudget, received = 0, totalCost = 0;
