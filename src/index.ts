@@ -24,8 +24,10 @@ async function createBot(env: Env, executionCtx: ExecutionContext): Promise<Bot>
   await bot.init();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS exchange_drafts (user_id INTEGER PRIMARY KEY, asset TEXT, stage TEXT NOT NULL DEFAULT 'asset', stars_amount INTEGER, destination TEXT, address TEXT, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS exchange_orders (order_id TEXT PRIMARY KEY, payload TEXT NOT NULL UNIQUE, user_id INTEGER NOT NULL, asset TEXT NOT NULL, stars_amount INTEGER NOT NULL, destination TEXT NOT NULL CHECK(destination IN ('internal','external')), address TEXT, quoted_amount TEXT, quote_price TEXT, markup_pct TEXT, status TEXT NOT NULL DEFAULT 'pending_payment', telegram_payment_charge_id TEXT UNIQUE, payout_amount TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, paid_at TEXT, completed_at TEXT)").run();
-  for (const column of ["quoted_amount TEXT", "quote_price TEXT", "markup_pct TEXT"]) {
-    try { await env.DB.prepare("ALTER TABLE exchange_orders ADD COLUMN " + column).run(); } catch { /* column already exists */ }
+  const exchangeColumns = await env.DB.prepare("PRAGMA table_info(exchange_orders)").all<{name:string}>();
+  const existingExchangeColumns = new Set(exchangeColumns.results.map(column => column.name));
+  for (const [name, definition] of [["quoted_amount", "TEXT"], ["quote_price", "TEXT"], ["markup_pct", "TEXT"]] as const) {
+    if (!existingExchangeColumns.has(name)) await env.DB.prepare("ALTER TABLE exchange_orders ADD COLUMN " + name + " " + definition).run();
   }
   bot.use(async (ctx, next) => {
     Object.assign(ctx, { env, executionCtx });
