@@ -104,3 +104,45 @@ CREATE TABLE IF NOT EXISTS user_templates (
   UNIQUE(owner_user_id, command)
 );
 CREATE INDEX IF NOT EXISTS idx_user_templates_owner ON user_templates(owner_user_id);
+
+-- Custodial internal wallet ledger. Deposits are credited only after verified Crypto Pay invoice_paid webhook.
+CREATE TABLE IF NOT EXISTS wallet_balances (
+  user_id INTEGER NOT NULL,
+  asset TEXT NOT NULL,
+  amount TEXT NOT NULL DEFAULT '0',
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY(user_id, asset)
+);
+CREATE TABLE IF NOT EXISTS wallet_ledger (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  asset TEXT NOT NULL,
+  amount TEXT NOT NULL,
+  entry_type TEXT NOT NULL,
+  reference_id TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE(entry_type, reference_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS crypto_deposits (
+  invoice_id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL,
+  asset TEXT NOT NULL,
+  amount TEXT NOT NULL,
+  payload TEXT NOT NULL UNIQUE,
+  status TEXT NOT NULL DEFAULT 'pending',
+  paid_asset TEXT,
+  paid_amount TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  paid_at TEXT
+);
+CREATE TABLE IF NOT EXISTS internal_checks (
+  check_id TEXT PRIMARY KEY,
+  code TEXT NOT NULL UNIQUE,
+  creator_id INTEGER NOT NULL,
+  redeemed_by INTEGER,
+  asset TEXT NOT NULL,
+  amount TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  redeemed_at TEXT
+);
