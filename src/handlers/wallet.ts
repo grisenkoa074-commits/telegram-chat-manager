@@ -21,7 +21,9 @@
       ctx.env.DB.prepare("INSERT INTO internal_check_fees(check_id,fee_amount) SELECT ?,? WHERE EXISTS(SELECT 1 FROM internal_checks WHERE check_id=?)")
         .bind(checkId, feeText, checkId),
       ctx.env.DB.prepare("INSERT INTO wallet_ledger(user_id,asset,amount,entry_type,reference_id) SELECT ?,?,?, 'check_lock', ? WHERE EXISTS (SELECT 1 FROM internal_checks WHERE check_id=?)")
-        .bind(ctx.from.id, coin, `-${totalText}`, checkId, checkId),
+        .bind(ctx.from.id, coin, `-${amount}`, checkId, checkId),
+      ctx.env.DB.prepare("INSERT INTO wallet_ledger(user_id,asset,amount,entry_type,reference_id) SELECT ?,?,?,'commission_paid',? WHERE EXISTS(SELECT 1 FROM internal_checks WHERE check_id=?)")
+        .bind(ctx.from.id, coin, `-${feeText}`, checkId, checkId),
       ctx.env.DB.prepare("INSERT INTO wallet_ledger(user_id,asset,amount,entry_type,reference_id) SELECT 0,?,?,'commission',? WHERE EXISTS(SELECT 1 FROM internal_checks WHERE check_id=?)")
         .bind(coin, feeText, checkId, checkId),
       ctx.env.DB.prepare("INSERT INTO wallet_balances(user_id,asset,amount) SELECT user_id,asset,amount FROM wallet_ledger WHERE entry_type='commission' AND reference_id=? AND changes()=1 ON CONFLICT(user_id,asset) DO UPDATE SET amount=CAST(wallet_balances.amount AS REAL)+CAST(excluded.amount AS REAL),updated_at=CURRENT_TIMESTAMP")
@@ -71,16 +73,20 @@
     const refund = (Number(check.amount)+Number(check.fee_amount)).toFixed(8).replace(/0+$/,"").replace(/\.$/,"");
     await ctx.env.DB.batch([
       ctx.env.DB.prepare("UPDATE internal_checks SET status='cancelled',redeemed_at=CURRENT_TIMESTAMP WHERE check_id=? AND status='active'").bind(check.check_id),
-      ctx.env.DB.prepare("INSERT OR IGNORE INTO wallet_ledger(user_id,asset,amount,entry_type,reference_id) SELECT ?,asset,?,'check_refund',check_id FROM internal_checks WHERE check_id=? AND status='cancelled' AND changes()=1")
-        .bind(ctx.from.id, refund, check.check_id),
+      ctx.env.DB.prepare("INSERT OR IGNORE INTO wallet_ledger(user_id,asset,amount,entry_type,reference_id) SELECT ?,asset,amount,'check_refund',check_id FROM internal_checks WHERE check_id=? AND status='cancelled' AND changes()=1")
+        .bind(ctx.from.id, check.check_id),
       ctx.env.DB.prepare("INSERT INTO wallet_balances(user_id,asset,amount) SELECT user_id,asset,amount FROM wallet_ledger WHERE entry_type='check_refund' AND reference_id=? AND user_id=? AND changes()=1 ON CONFLICT(user_id,asset) DO UPDATE SET amount=CAST(wallet_balances.amount AS REAL)+CAST(excluded.amount AS REAL),updated_at=CURRENT_TIMESTAMP")
         .bind(check.check_id, ctx.from.id),
-      ctx.env.DB.prepare("INSERT OR IGNORE INTO wallet_ledger(user_id,asset,amount,entry_type,reference_id) SELECT 0,asset,?,'commission_refund',check_id FROM internal_checks WHERE check_id=? AND status='cancelled' AND changes()=1")
+      ctx.env.DB.prepare("INSERT OR IGNORE INTO wallet_ledger(user_id,asset,amount,entry_type,reference_id) SELECT ?,asset,?,'commission_refund',check_id FROM internal_checks WHERE check_id=? AND status='cancelled' AND changes()=1")
+        .bind(ctx.from.id, check.fee_amount, check.check_id),
+      ctx.env.DB.prepare("INSERT INTO wallet_balances(user_id,asset,amount) SELECT user_id,asset,amount FROM wallet_ledger WHERE entry_type='commission_refund' AND reference_id=? AND user_id=? AND changes()=1 ON CONFLICT(user_id,asset) DO UPDATE SET amount=CAST(wallet_balances.amount AS REAL)+CAST(excluded.amount AS REAL),updated_at=CURRENT_TIMESTAMP")
+        .bind(check.check_id, ctx.from.id),
+      ctx.env.DB.prepare("INSERT OR IGNORE INTO wallet_ledger(user_id,asset,amount,entry_type,reference_id) SELECT 0,asset,?,'commission_reversal',check_id FROM internal_checks WHERE check_id=? AND status='cancelled' AND changes()=1")
         .bind(`-${check.fee_amount}`, check.check_id),
-      ctx.env.DB.prepare("INSERT INTO wallet_balances(user_id,asset,amount) SELECT user_id,asset,amount FROM wallet_ledger WHERE entry_type='commission_refund' AND reference_id=? AND user_id=0 AND changes()=1 ON CONFLICT(user_id,asset) DO UPDATE SET amount=CAST(wallet_balances.amount AS REAL)+CAST(excluded.amount AS REAL),updated_at=CURRENT_TIMESTAMP")
+      ctx.env.DB.prepare("INSERT INTO wallet_balances(user_id,asset,amount) SELECT user_id,asset,amount FROM wallet_ledger WHERE entry_type='commission_reversal' AND reference_id=? AND user_id=0 AND changes()=1 ON CONFLICT(user_id,asset) DO UPDATE SET amount=CAST(wallet_balances.amount AS REAL)+CAST(excluded.amount AS REAL),updated_at=CURRENT_TIMESTAMP")
         .bind(check.check_id)
     ]);
-    await ctx.reply(`Чек отменён. Возвращено ${refund} ${check.asset} (включая комиссию). Баланс: /wallet`);
+    await ctx.reply(`Чек отменён. Возвращено ${refund} ${check.asset}, включая комиссию 5%. Баланс: /wallet`);
   });
 
   bot.command("walletusers", async raw => {
