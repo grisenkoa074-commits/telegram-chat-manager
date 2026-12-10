@@ -19,10 +19,10 @@ async function callCryptoPay<T>(ctx: AppContext, method: string, params: Record<
 }
 
 function args(ctx: AppContext): string[] {
-  return (typeof ctx.match === "string" ? ctx.match : "").trim().split(/\\s+/).filter(Boolean);
+  return (typeof ctx.match === "string" ? ctx.match : "").trim().split(/\s+/).filter(Boolean);
 }
 function validAmount(s: string): boolean {
-  return /^\\d+(?:\\.\\d{1,8})?$/.test(s) && Number(s) > 0 && Number.isFinite(Number(s));
+  return /^\d+(?:\.\d{1,8})?$/.test(s) && Number(s) > 0 && Number.isFinite(Number(s));
 }
 function asset(s: string): string | null {
   const value = s.toUpperCase();
@@ -40,9 +40,9 @@ export function registerWalletHandlers(bot: Bot): void {
       "SELECT asset, amount FROM wallet_balances WHERE user_id=? AND amount > 0 ORDER BY asset"
     ).bind(ctx.from.id).all<{asset:string;amount:string}>();
     const body = rows.results.length
-      ? rows.results.map(r => `• ${r.asset}: ${r.amount}`).join("\\n")
+      ? rows.results.map(r => `• ${r.asset}: ${r.amount}`).join("\n")
       : "Баланс пока пуст.";
-    await ctx.reply(`👛 ТВОЙ БАЛАНС\\nTelegram ID: ${ctx.from.id}\\n\\n${body}\\n\\nПополнение: /deposit USDT 10`);
+    await ctx.reply(`👛 ТВОЙ БАЛАНС\nTelegram ID: ${ctx.from.id}\n\n${body}\n\nПополнение: /deposit USDT 10`);
   });
 
   bot.command("deposit", async raw => {
@@ -54,7 +54,7 @@ export function registerWalletHandlers(bot: Bot): void {
     const [assetText="", amount="", ...description] = args(ctx);
     const coin = asset(assetText);
     if (!coin || !validAmount(amount)) {
-      await ctx.reply("Формат: /deposit USDT 10\\nДоступно: USDT, TON, BTC, ETH, LTC, BNB, TRX, USDC.");
+      await ctx.reply("Формат: /deposit USDT 10\nДоступно: USDT, TON, BTC, ETH, LTC, BNB, TRX, USDC.");
       return;
     }
     const payload = `deposit:${ctx.from.id}:${crypto.randomUUID()}`;
@@ -72,7 +72,7 @@ export function registerWalletHandlers(bot: Bot): void {
       const link = invoice.bot_invoice_url || invoice.pay_url || invoice.mini_app_invoice_url;
       if (!link) throw new Error("Провайдер не вернул ссылку на оплату.");
       await ctx.reply(
-        `💳 СЧЁТ НА ПОПОЛНЕНИЕ\\nСумма: ${amount} ${coin}\\nПосле подтверждения платёж будет зачислен на твой внутренний баланс.\\n\\nОплатить: ${link}\\n\\nПроверить баланс: /wallet`,
+        `💳 СЧЁТ НА ПОПОЛНЕНИЕ\nСумма: ${amount} ${coin}\nПосле подтверждения платёж будет зачислен на твой внутренний баланс.\n\nОплатить: ${link}\n\nПроверить баланс: /wallet`,
         { link_preview_options: { is_disabled: true } }
       );
     } catch (error) {
@@ -105,7 +105,7 @@ export function registerWalletHandlers(bot: Bot): void {
       await ctx.reply("Недостаточно средств на балансе. Проверь его командой /wallet.");
       return;
     }
-    await ctx.reply(`🎁 ЧЕК НА ПЕРЕВОД СОЗДАН\\nСумма: ${amount} ${coin}\\nКод получения: ${code}\\n\\nПолучатель должен отправить боту: /redeem ${code}`);
+    await ctx.reply(`🎁 ЧЕК НА ПЕРЕВОД СОЗДАН\nСумма: ${amount} ${coin}\nКод получения: ${code}\n\nПолучатель должен отправить боту: /redeem ${code}`);
   });
 
   bot.command("redeem", async raw => {
@@ -131,7 +131,7 @@ export function registerWalletHandlers(bot: Bot): void {
       await ctx.reply("Чек не найден, уже использован или принадлежит тебе.");
       return;
     }
-    await ctx.reply(`✅ Чек получен: ${redeemed.amount} ${redeemed.asset}.\\nТекущий баланс: /wallet`);
+    await ctx.reply(`✅ Чек получен: ${redeemed.amount} ${redeemed.asset}.\nТекущий баланс: /wallet`);
   });
 
   bot.command("cancelcheck", async raw => {
