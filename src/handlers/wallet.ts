@@ -124,6 +124,38 @@ export function registerWalletHandlers(bot: Bot): void {
     await ctx.reply("Текущая наценка пополнения: " + Number(row?.value ?? "5") + "%. Изменить: /depositmarkup 5");
   });
 
+
+  bot.command("withdraw", async raw => {
+    const ctx = raw as AppContext;
+    if (ctx.chat?.type !== "private" || !ctx.from) return;
+    const [assetText="", amount="", address=""] = args(ctx);
+    if (assetText.toUpperCase() !== "USDT" || !validAmount(amount) || !address || !/^(?:[EU]Q[A-Za-z0-9_-]{46}|0:[0-9a-fA-F]{64})$/.test(address)) {
+      await ctx.reply("Формат: /withdraw USDT 10 TON_АДРЕС\nПока доступны автоматические выплаты только USDT в сети TON. Проверь адрес перед отправкой.");
+      return;
+    }
+    const value = Number(amount);
+    if (value < 0.1 || value > 100000) { await ctx.reply("Сумма должна быть от 0.1 до 100000 USDT."); return; }
+    const amountText = value.toFixed(8).replace(/0+$/,"").replace(/\.$/,"");
+    const id = crypto.randomUUID();
+    await ctx.env.DB.prepare("CREATE TABLE IF NOT EXISTS wallet_withdrawals (withdrawal_id TEXT PRIMARY KEY,user_id INTEGER NOT NULL,asset TEXT NOT NULL,network TEXT NOT NULL,address TEXT NOT NULL,amount TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'queued',client_withdrawal_id TEXT NOT NULL UNIQUE,xrocket_withdrawal_id TEXT,tx_hash TEXT,error TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,completed_at TEXT)").run();
+    await ctx.env.DB.batch([
+      ctx.env.DB.prepare("UPDATE wallet_balances SET amount=CAST(amount AS REAL)-CAST(? AS REAL),updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND asset='USDT' AND CAST(amount AS REAL)>=CAST(? AS REAL)").bind(amountText,ctx.from.id,amountText),
+      ctx.env.DB.prepare("INSERT INTO wallet_withdrawals(withdrawal_id,user_id,asset,network,address,amount,status,client_withdrawal_id) SELECT ?,?,'USDT','TON',?,?,'queued',? WHERE changes()=1").bind(id,ctx.from.id,address,amountText,"walletout-"+id.replace(/-/g,"")),
+      ctx.env.DB.prepare("INSERT INTO wallet_ledger(user_id,asset,amount,entry_type,reference_id) SELECT ?,'USDT',?,'withdrawal_lock',? WHERE EXISTS(SELECT 1 FROM wallet_withdrawals WHERE withdrawal_id=?)").bind(ctx.from.id,"-"+amountText,id,id)
+    ]);
+    const created = await ctx.env.DB.prepare("SELECT withdrawal_id FROM wallet_withdrawals WHERE withdrawal_id=?").bind(id).first();
+    if (!created) { await ctx.reply("Недостаточно доступного USDT на внутреннем балансе. Баланс не изменён."); return; }
+    await ctx.reply("🕒 Заявка на автоматический вывод создана.\nСумма: "+amountText+" USDT\nСеть: TON\nАдрес: "+address+"\n\nСредства зарезервированы. Выплата отправится автоматически, когда на xRocket будут доступны USDT и комиссия сети. Статус: /withdrawals");
+  });
+
+  bot.command("withdrawals", async raw => {
+    const ctx = raw as AppContext;
+    if (ctx.chat?.type !== "private" || !ctx.from) return;
+    const rows = await ctx.env.DB.prepare("SELECT amount,status,tx_hash,error FROM wallet_withdrawals WHERE user_id=? ORDER BY created_at DESC LIMIT 10").bind(ctx.from.id).all<{amount:string;status:string;tx_hash:string|null;error:string|null}>();
+    if (!rows.results.length) { await ctx.reply("Заявок на вывод пока нет."); return; }
+    await ctx.reply("📤 ТВОИ ВЫПЛАТЫ\n"+rows.results.map(r => "• "+r.amount+" USDT / TON — "+(r.status==="completed"?"✅ завершена":r.status==="failed"?"❌ ошибка (средства возвращены)":r.status==="waiting_funds"?"⏳ ожидает ликвидность xRocket":"🕒 в обработке")+(r.tx_hash?"\nTX: "+r.tx_hash:"")+(r.error?"\n"+r.error:"")).join("\n\n"));
+  });
+
   bot.command("sendcheck", async raw => {
     const ctx = raw as AppContext;
     if (ctx.chat?.type !== "private" || !ctx.from) return;
