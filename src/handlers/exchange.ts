@@ -71,12 +71,12 @@ export function registerExchangeHandlers(bot: Bot): void {
     await createExchangeInvoice(ctx,draft.asset,draft.stars_amount,"internal",null);
   });
 
-  bot.on("message:text",async raw=>{
+  bot.on("message:text",async (raw,next)=>{
     const ctx=raw as AppContext;
-    if(ctx.chat?.type!=="private"||!ctx.from||ctx.message?.text.startsWith("/"))return;
+    if(ctx.chat?.type!=="private"||!ctx.from||ctx.message?.text.startsWith("/")){await next();return;}
     const draft=await ctx.env.DB.prepare("SELECT asset,stage,stars_amount,destination FROM exchange_drafts WHERE user_id=?")
       .bind(ctx.from.id).first<{asset:ExchangeAsset|null;stage:string;stars_amount:number|null;destination:string|null}>();
-    if(!draft)return;
+    if(!draft){await next();return;}
     if(draft.stage==="amount"){
       const amount=validStars(ctx.message.text.trim());
       if(!amount){await ctx.reply("Нужно отправить целое число Stars от 1 до 1 000 000. Например: 500.");return;}
@@ -96,7 +96,9 @@ export function registerExchangeHandlers(bot: Bot): void {
       }
       if(!draft.asset||!draft.stars_amount){await ctx.reply("Заявка устарела. Начни заново: /exchange");return;}
       await createExchangeInvoice(ctx,draft.asset,draft.stars_amount,"external",address);
+      return;
     }
+    await next();
   });
 
   bot.command("myexchanges",async raw=>{
