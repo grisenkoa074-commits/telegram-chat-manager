@@ -53,7 +53,7 @@ export function registerWalletHandlers(bot: Bot): void {
     const frozenBody = frozen.results.length
       ? frozen.results.map(r => `• ${r.asset}: ${Number(r.amount).toFixed(8).replace(/0+$/,"").replace(/\\.$/,"")}`).join("\n")
       : "Нет замороженных средств.";
-    await ctx.reply(`👛 ТВОЙ БАЛАНС\nTelegram ID: ${ctx.from.id}\n\n🟢 ДОСТУПНО\n${body}\n\n🧊 ЗАМОРОЖЕНО — ОЖИДАЕТ ПОКУПКИ НА xROCKET\n${frozenBody}\n\nЗамороженные суммы станут доступны после фактической покупки криптовалюты.\n\nПополнение Stars: /depositstars USDT 10`);
+    await sendSectionPhoto(ctx, "wallet", `👛 ТВОЙ БАЛАНС\nTelegram ID: ${ctx.from.id}\n\n🟢 ДОСТУПНО\n${body}\n\n🧊 ЗАМОРОЖЕНО — ОЖИДАЕТ ПОКУПКИ НА xROCKET\n${frozenBody}\n\nЗамороженные суммы станут доступны после фактической покупки криптовалюты.\n\nПополнение Stars: /depositstars USDT 10`);
   });
 
   const createStarsDeposit = async (ctx: AppContext): Promise<void> => {
