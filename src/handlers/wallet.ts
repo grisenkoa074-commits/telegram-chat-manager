@@ -1,5 +1,6 @@
 import type { Bot } from "grammy";
 import type { AppContext } from "../types";
+import { quoteStarsDeposit } from "../services/pricing";
 
 type ApiResult<T> = { ok: boolean; result?: T; error?: { name?: string; code?: number } };
 
@@ -59,22 +60,19 @@ export function registerWalletHandlers(bot: Bot): void {
       await ctx.reply("Формат: /depositstars USD 10 или /depositstars USDT 10. Пополнение будет оплачено Telegram Stars.");
       return;
     }
-    const rateRow = await ctx.env.DB.prepare("SELECT value FROM settings WHERE key='stars_usd_rate'").first<{value:string}>();
-    const usdPerStar = Number(rateRow?.value ?? "0.01");
-    if (!Number.isFinite(usdPerStar) || usdPerStar <= 0) {
-      await ctx.reply("Курс Stars пока не настроен. Обратись к администратору.");
+    let quote;
+    try {
+      quote = await quoteStarsDeposit(ctx.env, coin, Number(amount));
+    } catch (error) {
+      await ctx.reply(error instanceof Error ? error.message : "Не удалось рассчитать цену.");
       return;
     }
-    const stars = Math.ceil(Number(amount) / usdPerStar);
-    if (!Number.isSafeInteger(stars) || stars < 1 || stars > 1000000) {
-      await ctx.reply("Сумма слишком большая для одного платежа.");
-      return;
-    }
+    const { stars } = quote;
     const payload = `walletdeposit:${ctx.from.id}:${crypto.randomUUID()}`;
     try {
       await ctx.env.DB.prepare("INSERT INTO stars_deposits(payload,user_id,asset,amount,stars_amount,status) VALUES(?,?,?,?,?,'pending')")
         .bind(payload,ctx.from.id,coin,amount,stars).run();
-      await ctx.api.sendInvoice(ctx.chat.id,"Пополнение внутреннего баланса",`Зачисление: ${amount} ${coin}. Курс: 1 Star = ${usdPerStar.toFixed(4)} USD. Оплата проходит внутри Telegram.`,payload,"XTR",[{label:`Пополнение на ${amount} ${coin}`,amount:stars}],{provider_token:""});
+      await ctx.api.sendInvoice(ctx.chat.id,"Пополнение внутреннего баланса",`Зачисление: ${amount} ${coin}. Курс xRocket: 1 ${coin} ≈ ${quote.usdPerAsset.toFixed(6)} USD. Наценка бота: ${quote.markupPct}%. Оплата в Telegram Stars.`,payload,"XTR",[{label:`Пополнение на ${amount} ${coin}`,amount:stars}],{provider_token:""});
     } catch (error) {
       console.error("Telegram Stars deposit invoice error",error);
       await ctx.env.DB.prepare("UPDATE stars_deposits SET status='failed' WHERE payload=? AND status='pending'").bind(payload).run();
@@ -83,7 +81,6 @@ export function registerWalletHandlers(bot: Bot): void {
   };
 
   bot.command("depositstars", async raw => createStarsDeposit(raw as AppContext));
-  bot.command("deposit", async raw => createStarsDeposit(raw as AppContext));
   bot.command("deposit", async raw => createStarsDeposit(raw as AppContext));
 
   bot.command("starrate", async raw => {
@@ -102,6 +99,23 @@ export function registerWalletHandlers(bot: Bot): void {
     }
     const row = await ctx.env.DB.prepare("SELECT value FROM settings WHERE key='stars_usd_rate'").first<{value:string}>();
     await ctx.reply(`Текущий курс: 1 Star = ${Number(row?.value ?? "0.01").toFixed(4)} USD. Изменить: /starrate 0.01`);
+  });
+
+  bot.command("depositmarkup", async raw => {
+    const ctx = raw as AppContext;
+    if (!isAdmin(ctx)) return;
+    const value = args(ctx)[0];
+    if (value) {
+      if (!/^\d+(?:\.\d{1,2})?$/.test(value) || Number(value) < 0 || Number(value) > 25) {
+        await ctx.reply("Формат: /depositmarkup 5 — наценка бота в процентах (0–25).");
+        return;
+      }
+      await ctx.env.DB.prepare("INSERT INTO settings(key,value,updated_at) VALUES('deposit_markup_pct',?,CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=CURRENT_TIMESTAMP").bind(value).run();
+      await ctx.reply("✅ Наценка пополнения установлена: " + Number(value) + "%.");
+      return;
+    }
+    const row = await ctx.env.DB.prepare("SELECT value FROM settings WHERE key='deposit_markup_pct'").first<{value:string}>();
+    await ctx.reply("Текущая наценка пополнения: " + Number(row?.value ?? "5") + "%. Изменить: /depositmarkup 5");
   });
 
   bot.command("sendcheck", async raw => {
