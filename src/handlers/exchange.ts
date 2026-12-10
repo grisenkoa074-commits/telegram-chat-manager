@@ -1,6 +1,7 @@
 import { InlineKeyboard } from "grammy";
 import type { Bot } from "grammy";
 import type { AppContext } from "../types";
+import { sendSectionPhoto, replyErrorPhoto } from "../services/media";
 
 const ASSETS = ["USDT","TON","BTC","ETH","LTC","BNB","TRX","USDC"] as const;
 type ExchangeAsset = typeof ASSETS[number];
@@ -53,7 +54,7 @@ async function getExchangeQuote(ctx: AppContext, asset: ExchangeAsset, stars: nu
 async function createExchangeInvoice(ctx: AppContext, asset: ExchangeAsset, stars: number, destination: "internal"|"external", address: string|null): Promise<void> {
   if (!ctx.from || !ctx.chat) return;
   const quote = await getExchangeQuote(ctx, asset, stars).catch(() => null);
-  if (!quote) { await ctx.reply("Не удалось обновить котировку xRocket. Заявка не создана — попробуй позже."); return; }
+  if (!quote) { await replyErrorPhoto(ctx, "Не удалось обновить котировку xRocket. Заявка не создана — попробуй позже."); return; }
   const orderId = crypto.randomUUID();
   const payload = `exchange:${ctx.from.id}:${orderId}`;
   await ctx.env.DB.prepare("INSERT INTO exchange_orders(order_id,payload,user_id,asset,stars_amount,destination,address,quoted_amount,quote_price,markup_pct,status) VALUES(?,?,?,?,?,?,?,?,?,?, 'pending_payment')")
@@ -67,7 +68,7 @@ async function createExchangeInvoice(ctx: AppContext, asset: ExchangeAsset, star
   } catch (error) {
     await ctx.env.DB.prepare("UPDATE exchange_orders SET status='invoice_error' WHERE order_id=? AND status='pending_payment'").bind(orderId).run();
     console.error("Could not create exchange invoice",error);
-    await ctx.reply("Не удалось создать счёт Stars. Попробуй начать заново: /exchange");
+    await replyErrorPhoto(ctx, "Не удалось создать счёт Stars. Попробуй начать заново: /exchange");
   }
 }
 
@@ -113,7 +114,7 @@ export function registerExchangeHandlers(bot: Bot): void {
       await ctx.reply("✅ Подключение к xRocket Testnet работает. Получен ответ балансов (только чтение):\\n\\n" + formatted.slice(0, 3000));
     } catch (error) {
       console.error("xRocket Testnet connection failed", error);
-      await ctx.reply("❌ Не удалось связаться с xRocket Testnet. Попробуй позже.");
+      await replyErrorPhoto(ctx, "❌ Не удалось связаться с xRocket Testnet. Попробуй позже.");
     }
   });
   bot.command("exchange", async raw => {
@@ -123,7 +124,7 @@ export function registerExchangeHandlers(bot: Bot): void {
       .bind(ctx.from.id).run();
     const keyboard=new InlineKeyboard();
     for(const a of ASSETS) keyboard.text(a,"exchange:asset:"+a).row();
-    await ctx.reply("🔄 ОБМЕН STARS НА КРИПТОВАЛЮТУ\n\nВыбери криптовалюту, которую хочешь получить:",{reply_markup:keyboard});
+    await sendSectionPhoto(ctx, "exchange", "🔄 ОБМЕН STARS НА КРИПТОВАЛЮТУ\n\nВыбери криптовалюту, которую хочешь получить:", keyboard);
   });
 
   bot.callbackQuery(/^exchange:asset:(USDT|TON|BTC|ETH|LTC|BNB|TRX|USDC)$/,async raw=>{
@@ -174,7 +175,7 @@ export function registerExchangeHandlers(bot: Bot): void {
         quote = await getExchangeQuote(ctx, draft.asset, amount);
       } catch (error) {
         console.error("Could not fetch xRocket market quote", error);
-        await ctx.reply("Не удалось получить текущий курс xRocket. Попробуй ещё раз через минуту.");
+        await replyErrorPhoto(ctx, "Не удалось получить текущий курс xRocket. Попробуй ещё раз через минуту.");
         return;
       }
       if (!quote) {
