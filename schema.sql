@@ -135,6 +135,24 @@ CREATE TABLE IF NOT EXISTS crypto_deposits (
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   paid_at TEXT
 );
+CREATE TABLE IF NOT EXISTS wallet_withdrawals (
+  withdrawal_id TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL,
+  asset TEXT NOT NULL,
+  network TEXT NOT NULL,
+  address TEXT NOT NULL,
+  amount TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'queued',
+  client_withdrawal_id TEXT NOT NULL UNIQUE,
+  xrocket_withdrawal_id TEXT,
+  tx_hash TEXT,
+  error TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  completed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_wallet_withdrawals_queue ON wallet_withdrawals(status,created_at);
+
 CREATE TABLE IF NOT EXISTS internal_checks (
   check_id TEXT PRIMARY KEY,
   code TEXT NOT NULL UNIQUE,
