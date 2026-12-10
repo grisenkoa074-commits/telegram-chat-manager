@@ -104,7 +104,7 @@ export function registerCryptoPayHandlers(bot: Bot): void {
         bot_check_url: string;
         asset: string;
         amount: string;
-      }>(ctx, "createCheck", { asset, amount, ...(description ? { pin_to_user_id: 0 } : {}) });
+      }>(ctx, "createCheck", { asset, amount,  });
       await ctx.reply(
         `🎁 Крипточек создан\nСумма: ${check.amount} ${check.asset}\nID: ${check.check_id}${description ? `\nОписание: ${description}` : ""}\n\nСсылка:\n${check.bot_check_url}`,
         { link_preview_options: { is_disabled: true } }
