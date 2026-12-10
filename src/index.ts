@@ -87,10 +87,16 @@ export default {
           "SELECT error_name, error_message, update_id, created_at FROM webhook_errors ORDER BY id DESC LIMIT 1"
         ).first();
         checks.lastWebhookError = lastError ?? null;
-        const lastEvent = await env.DB.prepare("SELECT update_id, update_type, status, error_message, created_at FROM webhook_events ORDER BY id DESC LIMIT 1").first();
+      } catch (error) {
+        checks.webhookErrorLogReadError = error instanceof Error ? error.message : String(error);
+      }
+      try {
+        const lastEvent = await env.DB.prepare(
+          "SELECT update_id, update_type, status, error_message, created_at FROM webhook_events ORDER BY id DESC LIMIT 1"
+        ).first();
         checks.lastWebhookEvent = lastEvent ?? null;
-      } catch {
-        checks.lastWebhookError = null;
+      } catch (error) {
+        checks.webhookEventLogReadError = error instanceof Error ? error.message : String(error);
       }
       return json({ ok: !checks.databaseError && !checks.telegramApiError, ...checks });
     }
