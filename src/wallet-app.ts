@@ -93,7 +93,7 @@ async function cryptoPay<T>(env:Env,method:string,params:Record<string,unknown>)
 export async function handleWalletAppRequest(request:Request,env:Env):Promise<Response>{
   const url=new URL(request.url);
   if(url.pathname==="/app"&&request.method==="GET")return new Response(html,{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store"}});
-  if(!["/api/wallet","/api/deposit","/api/deposit-stars","/api/withdraw","/api/withdrawals","/api/address-book","/api/address-book/save","/api/address-book/delete"].includes(url.pathname))return json({error:"Not found"},404);
+  if(!["/api/wallet","/api/deposit","/api/deposit-stars","/api/withdraw","/api/withdrawals","/api/address-book","/api/address-book/save","/api/address-book/delete","/api/check"].includes(url.pathname))return json({error:"Not found"},404);
   if(request.method!=="POST")return json({error:"Method not allowed"},405);
   const userId=await authorizedUser(request,env);
   if(!userId)return json({error:"Не удалось проверить Telegram. Откройте Mini App из меню бота."},401);
@@ -117,6 +117,28 @@ export async function handleWalletAppRequest(request:Request,env:Env):Promise<Re
     const body=await request.json() as {id?:string};
     await env.DB.prepare("DELETE FROM wallet_addresses WHERE id=? AND user_id=?").bind(String(body.id||""),userId).run();
     return json({ok:true});
+  }
+  if(url.pathname==="/api/check"){
+    try{
+      const body=await request.json() as {asset?:string;amount?:string};
+      const asset=String(body.asset||"").toUpperCase(),amount=String(body.amount||"");
+      if(!["USDT","TON","BTC","ETH","LTC","BNB","TRX","USDC"].includes(asset)||!/^\d+(?:\.\d{1,8})?$/.test(amount)||!Number.isFinite(Number(amount))||Number(amount)<=0||Number(amount)>1000000)return json({error:"Проверьте актив и сумму."},400);
+      const fee=Math.ceil(Number(amount)*0.05*1e8)/1e8,total=Number(amount)+fee;
+      const amountText=Number(amount).toFixed(8).replace(/0+$/,"").replace(/\.$/,""),feeText=fee.toFixed(8).replace(/0+$/,"").replace(/\.$/,""),totalText=total.toFixed(8).replace(/0+$/,"").replace(/\.$/,"");
+      const code=crypto.randomUUID().replace(/-/g,""),id=crypto.randomUUID();
+      await env.DB.batch([
+        env.DB.prepare("UPDATE wallet_balances SET amount=CAST(amount AS REAL)-CAST(? AS REAL),updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND asset=? AND CAST(amount AS REAL)>=CAST(? AS REAL)").bind(totalText,userId,asset,totalText),
+        env.DB.prepare("INSERT INTO internal_checks(check_id,code,creator_id,asset,amount,status) SELECT ?,?,?,?,?,'active' WHERE changes()=1").bind(id,code,userId,asset,amountText),
+        env.DB.prepare("INSERT INTO internal_check_fees(check_id,fee_amount) SELECT ?,? WHERE EXISTS(SELECT 1 FROM internal_checks WHERE check_id=?)").bind(id,feeText,id),
+        env.DB.prepare("INSERT INTO wallet_ledger(user_id,asset,amount,entry_type,reference_id) SELECT ?,?,?, 'check_lock', ? WHERE EXISTS(SELECT 1 FROM internal_checks WHERE check_id=?)").bind(userId,asset,"-"+amountText,id,id),
+        env.DB.prepare("INSERT INTO wallet_ledger(user_id,asset,amount,entry_type,reference_id) SELECT ?,?,?,'commission_paid',? WHERE EXISTS(SELECT 1 FROM internal_checks WHERE check_id=?)").bind(userId,asset,"-"+feeText,id,id),
+        env.DB.prepare("INSERT INTO wallet_ledger(user_id,asset,amount,entry_type,reference_id) SELECT 0,?,?,'commission',? WHERE EXISTS(SELECT 1 FROM internal_checks WHERE check_id=?)").bind(asset,feeText,id,id),
+        env.DB.prepare("INSERT INTO wallet_balances(user_id,asset,amount) SELECT user_id,asset,amount FROM wallet_ledger WHERE entry_type='commission' AND reference_id=? AND changes()=1 ON CONFLICT(user_id,asset) DO UPDATE SET amount=CAST(wallet_balances.amount AS REAL)+CAST(excluded.amount AS REAL),updated_at=CURRENT_TIMESTAMP").bind(id)
+      ]);
+      const exists=await env.DB.prepare("SELECT code FROM internal_checks WHERE check_id=?").bind(id).first<{code:string}>();
+      if(!exists)return json({error:"Недостаточно средств с учётом комиссии 5%."},409);
+      return json({ok:true,code,asset,amount:amountText,fee:feeText,total:totalText,redeemCommand:"/redeem "+code});
+    }catch(e){return json({error:e instanceof Error?e.message:"Не удалось создать чек."},500);}
   }
   if(url.pathname==="/api/withdrawals"){
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS wallet_withdrawals (withdrawal_id TEXT PRIMARY KEY,user_id INTEGER NOT NULL,asset TEXT NOT NULL,network TEXT NOT NULL,address TEXT NOT NULL,amount TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'queued',client_withdrawal_id TEXT NOT NULL UNIQUE,xrocket_withdrawal_id TEXT,tx_hash TEXT,error TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,completed_at TEXT)").run();
