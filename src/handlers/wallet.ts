@@ -45,7 +45,7 @@ export function registerWalletHandlers(bot: Bot): void {
     const body = rows.results.length
       ? rows.results.map(r => `• ${r.asset}: ${r.amount}`).join("\n")
       : "Баланс пока пуст.";
-    await ctx.reply(`👛 ТВОЙ БАЛАНС\nTelegram ID: ${ctx.from.id}\n\n${body}\n\nПополнение: /deposit USDT 10`);
+    await ctx.reply(`👛 ТВОЙ БАЛАНС\nTelegram ID: ${ctx.from.id}\n\n${body}\n\nПополнение Stars: /depositstars USDT 10`);
   });
 
   const createStarsDeposit = async (ctx: AppContext): Promise<void> => {
