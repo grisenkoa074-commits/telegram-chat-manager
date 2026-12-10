@@ -4,10 +4,12 @@ compatibility_date = "2026-12-09"
 compatibility_flags = ["nodejs_compat"]
 workers_dev = true
 
+[triggers]
+crons = ["* * * * *"]
+
 [vars]
 OPENAI_BASE_URL = "https://api.openai.com"
 OPENAI_MODEL = "gpt-4o-mini"
-PUBLIC_URL = "https://telegram-chat-manager-bot.grisenkoa074.workers.dev"
 
 [[d1_databases]]
 binding = "DB"
