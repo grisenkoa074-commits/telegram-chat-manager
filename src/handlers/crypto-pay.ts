@@ -123,10 +123,28 @@ export function registerCryptoPayHandlers(bot: Bot): void {
     }
     try {
       const balances = await cryptoPay<Array<{ currency_code: string; available: string; onhold: string }>>(ctx, "getBalance");
+      const currencyEmojis: Record<string, string> = {
+        USDT: "💵",
+        TON: "💎",
+        BTC: "₿",
+        ETH: "♦️",
+        LTC: "⚪",
+        BNB: "🟡",
+        TRX: "🔺",
+        USDC: "💲"
+      };
       await ctx.reply(
-        "💰 БАЛАНС CRYPTO PAY\n\n" +
+        "💰 БАЛАНС CRYPTO PAY\n" +
+        "━━━━━━━━━━━━━━━━━━\n" +
         (balances.length
-          ? balances.map(item => `${item.currency_code}: ${item.available} (доступно), ${item.onhold} (на удержании)`).join("\n")
+          ? balances.map(item => {
+              const emoji = currencyEmojis[item.currency_code] ?? "🪙";
+              return [
+                `${emoji} ${item.currency_code}`,
+                `   Доступно: ${item.available}`,
+                `   На удержании: ${item.onhold}`
+              ].join("\n");
+            }).join("\n\n")
           : "Баланс пока пуст.")
       );
     } catch (error) {
