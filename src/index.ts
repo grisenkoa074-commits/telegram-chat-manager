@@ -6,6 +6,7 @@ import { registerAdminHandlers } from "./handlers/admin";
 import { registerPaymentHandlers } from "./handlers/payments";
 import { registerCryptoPayHandlers } from "./handlers/crypto-pay";
 import { registerWalletHandlers } from "./handlers/wallet";
+import { registerExchangeHandlers } from "./handlers/exchange";
 import { handleWalletAppRequest } from "./wallet-app";
 
 const ALLOWED_UPDATES = [
@@ -21,6 +22,8 @@ const ALLOWED_UPDATES = [
 async function createBot(env: Env, executionCtx: ExecutionContext): Promise<Bot> {
   const bot = new Bot(env.BOT_TOKEN);
   await bot.init();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS exchange_drafts (user_id INTEGER PRIMARY KEY, asset TEXT, stage TEXT NOT NULL DEFAULT 'asset', stars_amount INTEGER, destination TEXT, address TEXT, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS exchange_orders (order_id TEXT PRIMARY KEY, payload TEXT NOT NULL UNIQUE, user_id INTEGER NOT NULL, asset TEXT NOT NULL, stars_amount INTEGER NOT NULL, destination TEXT NOT NULL CHECK(destination IN ('internal','external')), address TEXT, status TEXT NOT NULL DEFAULT 'pending_payment', telegram_payment_charge_id TEXT UNIQUE, payout_amount TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, paid_at TEXT, completed_at TEXT)").run();
   bot.use(async (ctx, next) => {
     Object.assign(ctx, { env, executionCtx });
     await next();
@@ -28,6 +31,7 @@ async function createBot(env: Env, executionCtx: ExecutionContext): Promise<Bot>
   registerPaymentHandlers(bot);
   registerCryptoPayHandlers(bot);
   registerWalletHandlers(bot);
+  registerExchangeHandlers(bot);
   registerAdminHandlers(bot);
   registerBusinessHandlers(bot);
   return bot;
@@ -142,6 +146,8 @@ export default {
         { command: "template_delete", description: "Удалить шаблон команды" },
         { command: "wallet", description: "Мой внутренний баланс" },
         { command: "deposit", description: "Пополнить баланс через Telegram Stars" },
+        { command: "exchange", description: "Обменять Stars на криптовалюту" },
+        { command: "myexchanges", description: "Мои заявки на обмен" },
         { command: "sendcheck", description: "Создать внутренний крипточек" },
         { command: "redeem", description: "Получить крипточек на баланс" },
         { command: "cancelcheck", description: "Отменить свой крипточек" }
@@ -152,7 +158,9 @@ export default {
         { command: "balance", description: "Показать баланс Crypto Pay" },
         { command: "walletusers", description: "Статистика внутренних балансов" },
         { command: "fees", description: "Накопленные комиссии бота" },
-        { command: "starrate", description: "Курс Stars для пополнения баланса" }
+        { command: "starrate", description: "Курс Stars для пополнения баланса" },
+        { command: "exchangeorders", description: "Заявки на обмен Stars" },
+        { command: "exchangecomplete", description: "Завершить заявку на обмен" }
       ];
       try {
         await bot.api.setMyCommands(userCommands, { scope: { type: "default" } });
