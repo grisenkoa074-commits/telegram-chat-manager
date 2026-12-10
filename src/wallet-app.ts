@@ -103,10 +103,10 @@ export async function handleWalletAppRequest(request:Request,env:Env):Promise<Re
       const stars=quote.stars;
       payload="walletdeposit:"+userId+":"+crypto.randomUUID();
       await env.DB.prepare("INSERT INTO stars_deposits(payload,user_id,asset,amount,stars_amount,status) VALUES(?,?,?,?,?,'pending')").bind(payload,userId,asset,amount,stars).run();
-      const telegramResponse=await fetch("https://api.telegram.org/bot"+env.BOT_TOKEN+"/sendInvoice",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:userId,title:"Пополнение внутреннего баланса",description:"Зачисление "+amount+" "+asset+". Курс xRocket: 1 "+asset+" ≈ "+quote.usdPerAsset.toFixed(6)+" USD. Наценка бота: "+quote.markupPct+"%.",payload,currency:"XTR",prices:[{label:"Пополнение на "+amount+" "+asset,amount:stars}],provider_token:""})});
+      const telegramResponse=await fetch("https://api.telegram.org/bot"+env.BOT_TOKEN+"/sendInvoice",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:userId,title:"Пополнение внутреннего баланса",description:"Пополнение баланса: "+amount+" "+asset+". Оплата в Telegram Stars.",payload,currency:"XTR",prices:[{label:"Пополнение на "+amount+" "+asset,amount:stars}],provider_token:""})});
       const telegramData=await telegramResponse.json() as {ok:boolean;description?:string};
       if(!telegramResponse.ok||!telegramData.ok)throw new Error(telegramData.description||"Telegram не смог отправить счёт.");
-      return json({ok:true,message:"Счёт на "+stars+" Stars отправлен в чат с ботом. Наценка бота: "+quote.markupPct+"%. Открой Telegram и оплати его."});
+      return json({ok:true,message:"Счёт на "+stars+" Stars отправлен в чат с ботом. Открой Telegram и оплати его."});
     }catch(e){
       if(payload)await env.DB.prepare("UPDATE stars_deposits SET status='failed' WHERE payload=? AND status='pending'").bind(payload).run();
       return json({error:e instanceof Error?e.message:"Не удалось создать счёт Stars."},502);
