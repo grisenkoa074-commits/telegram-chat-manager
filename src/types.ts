@@ -9,6 +9,7 @@ export interface Env {
   CRYPTO_PAY_TOKEN?: string;
   XROCKET_API_TOKEN?: string;
   XROCKET_MAINNET_API_TOKEN?: string;
+  TONCENTER_API_KEY?: string;
   OPENAI_BASE_URL?: string;
   OPENAI_MODEL?: string;
   LEADS_CHAT_ID?: string;
