@@ -161,6 +161,8 @@ export default {
         { command: "invoice", description: "Создать криптоссылку на оплату" },
         { command: "template_delete", description: "Удалить шаблон команды" },
         { command: "wallet", description: "Мой внутренний баланс" },
+        { command: "withdraw", description: "Вывести USDT в сети TON" },
+        { command: "withdrawals", description: "Статус моих выплат" },
         { command: "deposit", description: "Пополнить баланс через Telegram Stars" },
         { command: "depositstars", description: "Пополнить баланс криптокошелька Stars" },
         { command: "exchange", description: "Обменять Stars на криптовалюту" },
