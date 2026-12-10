@@ -1,6 +1,6 @@
 import type { Bot } from "grammy";
 import type { AppContext } from "../types";
-import { findTemplate, getConnection, getHistory, getMessage, getSettings, isAuthorizedUser, isPaused, saveConnection, saveLead, saveMessage, setPaused, updateMessageText, deletedMessages } from "../db/queries";
+import { findTemplate, getConnection, getHistory, getMessage, getSettings, hasPremiumAccess, isAuthorizedUser, isPaused, saveConnection, saveLead, saveMessage, setPaused, updateMessageText, deletedMessages } from "../db/queries";
 import { generateReply } from "../services/ai";
 import { isWorkingTime } from "../services/schedule";
 
