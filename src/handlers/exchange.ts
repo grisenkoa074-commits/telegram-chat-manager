@@ -150,6 +150,7 @@ export function registerExchangeHandlers(bot: Bot): void {
     if(destinationValue!=="internal"&&destinationValue!=="external"){await ctx.reply("Неизвестный способ получения. Начни заново: /exchange");return;}
     const destination=destinationValue;
     if(destination==="external"){
+      if(draft.asset!=="USDT"){await ctx.reply("Автоматический внешний вывод сейчас поддерживается только для USDT в сети TON. Выбери USDT или получи другой актив на внутренний баланс.");return;}
       await ctx.env.DB.prepare("UPDATE exchange_drafts SET stage='address',destination='external',updated_at=CURRENT_TIMESTAMP WHERE user_id=?").bind(ctx.from.id).run();
       await ctx.reply(`Отправь адрес внешнего кошелька для ${draft.asset}. Укажи адрес в правильной сети. Проверь его внимательно: после отправки транзакцию обычно нельзя отменить.`);
       return;
@@ -193,8 +194,8 @@ export function registerExchangeHandlers(bot: Bot): void {
     }
     if(draft.stage==="address"){
       const address=messageText.trim();
-      if(address.length<12||address.length>200||/\s/.test(address)){
-        await ctx.reply("Адрес выглядит некорректно. Отправь адрес одной строкой, без пробелов.");return;
+      if(!/^(?:[EU]Q[A-Za-z0-9_-]{46}|0:[0-9a-fA-F]{64})$/.test(address)){
+        await ctx.reply("Нужен корректный Mainnet TON-адрес (EQ… или UQ…, 48 символов) либо raw-адрес 0:… из 64 hex-символов. Проверь сеть TON.");return;
       }
       if(!draft.asset||!draft.stars_amount){await ctx.reply("Заявка устарела. Начни заново: /exchange");return;}
       await createExchangeInvoice(ctx,draft.asset,draft.stars_amount,"external",address);
