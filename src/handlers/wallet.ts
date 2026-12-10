@@ -43,10 +43,16 @@ export function registerWalletHandlers(bot: Bot): void {
     const rows = await ctx.env.DB.prepare(
       "SELECT asset, amount FROM wallet_balances WHERE user_id=? AND amount > 0 ORDER BY asset"
     ).bind(ctx.from.id).all<{asset:string;amount:string}>();
+    const frozen = await ctx.env.DB.prepare(
+      "SELECT asset, SUM(CAST(quoted_amount AS REAL)) AS amount FROM exchange_orders WHERE user_id=? AND status='paid_waiting_conversion' AND destination='internal' GROUP BY asset ORDER BY asset"
+    ).bind(ctx.from.id).all<{asset:string;amount:number}>();
     const body = rows.results.length
       ? rows.results.map(r => `• ${r.asset}: ${r.amount}`).join("\n")
-      : "Баланс пока пуст.";
-    await ctx.reply(`👛 ТВОЙ БАЛАНС\nTelegram ID: ${ctx.from.id}\n\n${body}\n\nПополнение Stars: /depositstars USDT 10`);
+      : "Доступный баланс пока пуст.";
+    const frozenBody = frozen.results.length
+      ? frozen.results.map(r => `• ${r.asset}: ${Number(r.amount).toFixed(8).replace(/0+$/,"").replace(/\\.$/,"")}`).join("\n")
+      : "Нет замороженных средств.";
+    await ctx.reply(`👛 ТВОЙ БАЛАНС\nTelegram ID: ${ctx.from.id}\n\n🟢 ДОСТУПНО\n${body}\n\n🧊 ЗАМОРОЖЕНО — ОЖИДАЕТ ПОКУПКИ НА xROCKET\n${frozenBody}\n\nЗамороженные суммы станут доступны после фактической покупки криптовалюты.\n\nПополнение Stars: /depositstars USDT 10`);
   });
 
   const createStarsDeposit = async (ctx: AppContext): Promise<void> => {
