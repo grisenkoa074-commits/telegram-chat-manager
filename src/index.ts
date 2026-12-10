@@ -54,7 +54,31 @@ export default {
     const url = new URL(request.url);
 
     if (url.pathname === "/health" && request.method === "GET") {
-      return json({ ok: true, service: "telegram-chat-manager", mode: "webhook" });
+      const checks: Record<string, unknown> = {
+        service: "telegram-chat-manager",
+        mode: "webhook",
+        botTokenConfigured: Boolean(env.BOT_TOKEN),
+        webhookSecretConfigured: Boolean(env.WEBHOOK_SECRET),
+        adminIdConfigured: Boolean(env.ADMIN_ID)
+      };
+      try {
+        await env.DB.prepare("SELECT 1 AS ok").first();
+        checks.database = "ok";
+        await env.DB.prepare("SELECT update_id FROM webhook_updates LIMIT 1").first();
+        checks.webhookUpdatesTable = "ok";
+        await env.DB.prepare("SELECT telegram_user_id FROM authorized_users LIMIT 1").first();
+        checks.authorizedUsersTable = "ok";
+      } catch (error) {
+        checks.databaseError = error instanceof Error ? error.message : String(error);
+      }
+      try {
+        const me = await new Bot(env.BOT_TOKEN).api.getMe();
+        checks.telegramApi = "ok";
+        checks.botUsername = me.username ?? null;
+      } catch (error) {
+        checks.telegramApiError = error instanceof Error ? error.message : String(error);
+      }
+      return json({ ok: !checks.databaseError && !checks.telegramApiError, ...checks });
     }
 
     if (url.pathname === "/setWebhook" && request.method === "POST") {
