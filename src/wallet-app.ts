@@ -32,7 +32,7 @@ header{display:flex;align-items:center;justify-content:space-between;margin:4px 
 const tg=window.Telegram?.WebApp;tg?.ready();tg?.expand();const initData=tg?.initData||"";
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 async function api(path,body){const r=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json","Authorization":"tma "+initData},body:JSON.stringify(body||{})});const d=await r.json();if(!r.ok)throw new Error(d.error||"Ошибка запроса");return d}
-function openSheet(id){closeSheets();document.getElementById(id).style.display="block";document.getElementById(id).scrollIntoView({behavior:"smooth",block:"nearest"});if(id==="deposit")updateDepositAssets()}
+function openSheet(id){closeSheets();document.getElementById(id).style.display="block";document.getElementById(id).scrollIntoView({behavior:"smooth",block:"nearest"});if(id==="deposit")updateDepositAssets();if(id==="addresses")loadAddresses()}
 function closeSheets(){document.querySelectorAll(".sheet").forEach(x=>x.style.display="none")}
 function switchTab(tab){for(const x of ["assets","history","withdrawals"]){document.getElementById(x+"View").classList.toggle("hidden",x!==tab);document.getElementById("tab"+x[0].toUpperCase()+x.slice(1)).classList.toggle("active",x===tab)}if(tab==="withdrawals")loadWithdrawals()}
 function updateDepositAssets(){const sel=document.getElementById("asset");const stars=document.getElementById("depositMethod").value==="stars";const options=stars?["USD","USDT"]:["USDT","TON","BTC","ETH","LTC","BNB","TRX","USDC"];const old=sel.value;sel.innerHTML=options.map(x=>"<option>"+x+"</option>").join("");if(options.includes(old))sel.value=old}
