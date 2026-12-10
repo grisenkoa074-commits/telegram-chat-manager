@@ -47,7 +47,8 @@ export function registerExchangeHandlers(bot: Bot): void {
     const ctx=raw as AppContext;
     await ctx.answerCallbackQuery();
     if(ctx.chat?.type!=="private"||!ctx.from)return;
-    const selected=ctx.callbackQuery.data.split(":")[2] as ExchangeAsset;
+    const selected=(ctx.callbackQuery?.data ?? "").split(":")[2] as ExchangeAsset;
+    if(!ASSETS.includes(selected)){await ctx.reply("Неизвестная криптовалюта. Начни заново: /exchange");return;}
     await ctx.env.DB.prepare("INSERT INTO exchange_drafts(user_id,asset,stage) VALUES(?,?,'amount') ON CONFLICT(user_id) DO UPDATE SET asset=excluded.asset,stage='amount',stars_amount=NULL,destination=NULL,address=NULL,updated_at=CURRENT_TIMESTAMP")
       .bind(ctx.from.id,selected).run();
     await ctx.reply(`Выбрано: ${selected}.\n\nОтправь следующим сообщением целое количество Stars для обмена (например, 500). Минимум — 1 Star.`);
@@ -62,7 +63,9 @@ export function registerExchangeHandlers(bot: Bot): void {
     if(!draft||draft.stage!=="destination"||!ASSETS.includes(draft.asset)){
       await ctx.reply("Заявка устарела. Начни заново: /exchange");return;
     }
-    const destination=ctx.callbackQuery.data.split(":")[2] as "internal"|"external";
+    const destinationValue=(ctx.callbackQuery?.data ?? "").split(":")[2];
+    if(destinationValue!=="internal"&&destinationValue!=="external"){await ctx.reply("Неизвестный способ получения. Начни заново: /exchange");return;}
+    const destination=destinationValue;
     if(destination==="external"){
       await ctx.env.DB.prepare("UPDATE exchange_drafts SET stage='address',destination='external',updated_at=CURRENT_TIMESTAMP WHERE user_id=?").bind(ctx.from.id).run();
       await ctx.reply(`Отправь адрес внешнего кошелька для ${draft.asset}. Укажи адрес в правильной сети. Проверь его внимательно: после отправки транзакцию обычно нельзя отменить.`);
