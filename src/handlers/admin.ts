@@ -227,7 +227,7 @@ export function registerAdminHandlers(bot: Bot): void {
       await setAdminState(ctx.env, ownerId, null);
       await ctx.reply("Сохранено.", { reply_markup: settingsMenu() });
     } catch (error) {
-      await ctx.reply(`Не удалось сохранить: ${String(error)}\nПопробуй ещё раз или отправь /settings.`);
+      await replyErrorPhoto(ctx, `Не удалось сохранить: ${String(error)}\nПопробуй ещё раз или отправь /settings.`);
     }
   });
 }
