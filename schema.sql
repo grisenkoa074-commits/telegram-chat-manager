@@ -180,3 +180,32 @@ CREATE TABLE IF NOT EXISTS stars_deposits (
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   paid_at TEXT
 );
+
+
+-- Stars-to-crypto exchange requests. Stars are not credited as crypto until the owner confirms conversion.
+CREATE TABLE IF NOT EXISTS exchange_drafts (
+  user_id INTEGER PRIMARY KEY,
+  asset TEXT,
+  stage TEXT NOT NULL DEFAULT 'asset',
+  stars_amount INTEGER,
+  destination TEXT,
+  address TEXT,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS exchange_orders (
+  order_id TEXT PRIMARY KEY,
+  payload TEXT NOT NULL UNIQUE,
+  user_id INTEGER NOT NULL,
+  asset TEXT NOT NULL,
+  stars_amount INTEGER NOT NULL,
+  destination TEXT NOT NULL CHECK(destination IN ('internal','external')),
+  address TEXT,
+  status TEXT NOT NULL DEFAULT 'pending_payment',
+  telegram_payment_charge_id TEXT UNIQUE,
+  payout_amount TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  paid_at TEXT,
+  completed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_exchange_orders_user ON exchange_orders(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_exchange_orders_status ON exchange_orders(status, created_at);
