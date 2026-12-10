@@ -40,7 +40,30 @@ async function showMenu(ctx: AppContext): Promise<void> {
     `Уведомления об удалениях: ${s.notify_deletes ? "ВКЛ" : "ВЫКЛ"}`,
     `Чат заявок: ${s.leads_chat_id || "не задан"}`
   ];
-  if (isRoot(ctx)) text.push("", "Управление доступом:", "/invite TELEGRAM_ID — пригласить", "/users — список приглашённых", "/revoke TELEGRAM_ID — закрыть доступ");
+  text.push(
+    "",
+    "📚 ДОСТУПНЫЕ КОМАНДЫ",
+    "/start — открыть главное меню",
+    "/settings — настройки бота",
+    "/payzv СУММА [описание] — счёт в Stars",
+    "/invoice ВАЛЮТА СУММА [описание] — криптоссылка",
+    "/template_delete !команда — удалить шаблон",
+    "",
+    "💬 КОМАНДЫ В BUSINESS-ЧАТЕ",
+    "/stop_ai — поставить ИИ на паузу в этом чате",
+    "/start_ai — снова включить ИИ",
+    "/lead — отправить историю чата в чат заявок",
+    "!название — отправить сохранённый шаблон"
+  );
+  if (isRoot(ctx)) text.push(
+    "",
+    "👑 КОМАНДЫ АДМИНИСТРАТОРА",
+    "/invite TELEGRAM_ID — пригласить пользователя",
+    "/users — список приглашённых",
+    "/revoke TELEGRAM_ID — закрыть доступ",
+    "/check ВАЛЮТА СУММА — создать крипточек",
+    "/balance — баланс Crypto Pay"
+  );
   const body = text.join("\n");
   if (ctx.callbackQuery) await ctx.editMessageText(body, { reply_markup: menu() });
   else await ctx.reply(body, { reply_markup: menu() });
