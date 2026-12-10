@@ -44,15 +44,17 @@ async function getExchangeQuote(ctx: AppContext, asset: ExchangeAsset, stars: nu
 }
 async function createExchangeInvoice(ctx: AppContext, asset: ExchangeAsset, stars: number, destination: "internal"|"external", address: string|null): Promise<void> {
   if (!ctx.from || !ctx.chat) return;
+  const quote = await getExchangeQuote(ctx, asset, stars).catch(() => null);
+  if (!quote) { await ctx.reply("Не удалось обновить котировку xRocket. Заявка не создана — попробуй позже."); return; }
   const orderId = crypto.randomUUID();
   const payload = `exchange:${ctx.from.id}:${orderId}`;
-  await ctx.env.DB.prepare("INSERT INTO exchange_orders(order_id,payload,user_id,asset,stars_amount,destination,address,status) VALUES(?,?,?,?,?,?,?,'pending_payment')")
-    .bind(orderId,payload,ctx.from.id,asset,stars,destination,address).run();
+  await ctx.env.DB.prepare("INSERT INTO exchange_orders(order_id,payload,user_id,asset,stars_amount,destination,address,quoted_amount,quote_price,markup_pct,status) VALUES(?,?,?,?,?,?,?,?,?,?, 'pending_payment')")
+    .bind(orderId,payload,ctx.from.id,asset,stars,destination,address,quote.amount,String(quote.price),String(quote.markupPct)).run();
   await ctx.env.DB.prepare("DELETE FROM exchange_drafts WHERE user_id=?").bind(ctx.from.id).run();
   const destinationText = destination === "internal" ? "внутренний баланс бота" : "внешний кошелёк";
   try {
     await ctx.api.sendInvoice(ctx.chat.id,"Обмен Telegram Stars → "+asset,
-      `Заявка на обмен ${stars} Stars в ${asset}. Получение: ${destinationText}. Важно: зачисление произойдёт после фактической конвертации Stars владельцем сервиса.`,
+      `Заявка на обмен ${stars} Stars в ${asset}. Расчётная сумма: ${quote.amount} ${asset}. Маржа сервиса: ${quote.markupPct}%. Получение: ${destinationText}. Комиссия биржи и изменение стакана могут повлиять на фактическую сумму; зачисление после конвертации Stars владельцем сервиса.`,
       payload,"XTR",[{label:`Заявка на обмен в ${asset}`,amount:stars}],{provider_token:""});
   } catch (error) {
     await ctx.env.DB.prepare("UPDATE exchange_orders SET status='invoice_error' WHERE order_id=? AND status='pending_payment'").bind(orderId).run();
@@ -62,6 +64,24 @@ async function createExchangeInvoice(ctx: AppContext, asset: ExchangeAsset, star
 }
 
 export function registerExchangeHandlers(bot: Bot): void {
+  bot.command("exchangemarkup", async raw => {
+    const ctx = raw as AppContext;
+    if (!isAdmin(ctx)) return;
+    const value = typeof ctx.match === "string" ? ctx.match.trim() : "";
+    if (!value) {
+      const row = await ctx.env.DB.prepare("SELECT value FROM settings WHERE key='exchange_markup_pct'").first<{value:string}>();
+      await ctx.reply("Текущая маржа: " + (row?.value ?? "2") + "%. Изменить: /exchangemarkup 2");
+      return;
+    }
+    const pct = Number(value);
+    if (!Number.isFinite(pct) || pct < 0 || pct > 25 || !/^\d+(?:\.\d{1,2})?$/.test(value)) {
+      await ctx.reply("Укажи маржу от 0 до 25%. Например: /exchangemarkup 2");
+      return;
+    }
+    await ctx.env.DB.prepare("INSERT INTO settings(key,value) VALUES('exchange_markup_pct',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=CURRENT_TIMESTAMP").bind(String(pct)).run();
+    await ctx.reply("Маржа обмена установлена: " + pct + "%.");
+  });
+
   bot.command("xrocketstatus", async raw => {
     const ctx = raw as AppContext;
     if (!isAdmin(ctx)) return;
@@ -159,8 +179,8 @@ export function registerExchangeHandlers(bot: Bot): void {
         .text("📤 На внешний кошелёк","exchange:destination:external");
       const rateText = draft.asset === "USDT"
         ? "Цена USDT принята за 1 USD (ориентир)"
-        : `Цена ${draft.asset}: ${quote.price.toFixed(8)} USDT`;
-      await ctx.reply(`📊 ПРЕДВАРИТЕЛЬНЫЙ РАСЧЁТ\n\nОплата: ${amount} Stars\nКурс Stars: 1 Star = ${(quote.usdValue / amount).toFixed(4)} USD\nСтоимость: ≈ ${quote.usdValue.toFixed(4)} USD\n${rateText}\n\nОриентировочно к получению: ${quote.amount} ${draft.asset}\n\nКуда зачислить ${draft.asset}?\n\nВажно: расчёт основан на последней рыночной цене xRocket, без учёта торговых комиссий и изменения цены. Финальная сумма подтверждается при обработке заявки.`,{reply_markup:keyboard});
+        : `Средняя цена покупки по стакану: ${quote.price.toFixed(8)} USDT`;
+      await ctx.reply(`📊 ПРЕДВАРИТЕЛЬНЫЙ РАСЧЁТ\n\nОплата: ${amount} Stars\nКурс Stars: 1 Star = ${(quote.usdValue / amount).toFixed(4)} USD\nСтоимость: ≈ ${quote.usdValue.toFixed(4)} USD\n${rateText}\n\nОриентировочно к получению с маржой ${quote.markupPct}%: ${quote.amount} ${draft.asset}\n\nКуда зачислить ${draft.asset}?\n\nВажно: расчёт учитывает уровни ASK в стакане и маржу сервиса. Комиссия биржи и изменение стакана могут повлиять на фактическую сумму; итог подтверждается после конвертации.`,{reply_markup:keyboard});
       return;
     }
     if(draft.stage==="address"){
