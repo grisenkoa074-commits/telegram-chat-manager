@@ -209,7 +209,7 @@ export function registerExchangeHandlers(bot: Bot): void {
     const rows=await ctx.env.DB.prepare("SELECT order_id,asset,stars_amount,destination,status,payout_amount,quoted_amount,created_at FROM exchange_orders WHERE user_id=? ORDER BY created_at DESC LIMIT 10")
       .bind(ctx.from.id).all<{order_id:string;asset:string;stars_amount:number;destination:string;status:string;payout_amount:string|null;quoted_amount:string|null;created_at:string}>();
     if(!rows.results.length){await ctx.reply("У тебя пока нет заявок на обмен. Создать: /exchange");return;}
-    const labels:Record<string,string>={pending_payment:"ожидает оплаты",paid_waiting_conversion:"оплачена, ожидает конвертации",completed:"завершена",invoice_error:"ошибка создания счёта"};
+    const labels:Record<string,string>={pending_payment:"ожидает оплаты",paid_waiting_conversion:"🧊 заморожено — ожидает покупки на xRocket",completed:"завершена",invoice_error:"ошибка создания счёта"};
     await ctx.reply("📋 ТВОИ ЗАЯВКИ\n\n"+rows.results.map(r=>`#${r.order_id.slice(0,8)} · ${r.stars_amount} Stars → ${r.asset}\nПолучение: ${r.destination==="internal"?"внутренний баланс":"внешний кошелёк"}\nОриентир: ${r.quoted_amount??'уточняется'} ${r.asset}\nСтатус: ${labels[r.status]??r.status}${r.payout_amount?"\nПолучено: "+r.payout_amount+" "+r.asset:""}`).join("\n\n"));
   });
 
