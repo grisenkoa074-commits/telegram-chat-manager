@@ -114,32 +114,32 @@ export default {
       if (!env.BOT_TOKEN) return json({ error: "BOT_TOKEN is not configured" }, 500);
 
       const bot = new Bot(env.BOT_TOKEN);
-        const userCommands = [
-          { command: "start", description: "Открыть главное меню" },
-          { command: "settings", description: "Настройки Chat Manager" },
-          { command: "payzv", description: "Создать счёт в Telegram Stars" },
-          { command: "invoice", description: "Создать криптоссылку на оплату" },
-          { command: "template_delete", description: "Удалить шаблон команды" }
-        ];
-        const adminCommands = [
-          ...userCommands,
-          { command: "invite", description: "Пригласить пользователя по Telegram ID" },
-          { command: "users", description: "Список приглашённых пользователей" },
-          { command: "revoke", description: "Отозвать доступ пользователя" },
-          { command: "check", description: "Создать крипточек из баланса" },
-          { command: "balance", description: "Показать баланс Crypto Pay" }
-        ];
-        try {
-          await bot.api.setMyCommands(userCommands, { scope: { type: "default" } });
-          if (env.ADMIN_ID && /^\d+$/.test(env.ADMIN_ID)) {
-            await bot.api.setMyCommands(adminCommands, {
-              scope: { type: "chat", chat_id: Number(env.ADMIN_ID) }
-            });
-          }
-        } catch (error) {
-          console.error("Could not configure Telegram command menus", error);
+      const userCommands = [
+        { command: "start", description: "Открыть главное меню" },
+        { command: "settings", description: "Настройки Chat Manager" },
+        { command: "payzv", description: "Создать счёт в Telegram Stars" },
+        { command: "invoice", description: "Создать криптоссылку на оплату" },
+        { command: "template_delete", description: "Удалить шаблон команды" }
+      ];
+      const adminCommands = [
+        ...userCommands,
+        { command: "invite", description: "Пригласить пользователя по Telegram ID" },
+        { command: "users", description: "Список приглашённых пользователей" },
+        { command: "revoke", description: "Отозвать доступ пользователя" },
+        { command: "check", description: "Создать крипточек из баланса" },
+        { command: "balance", description: "Показать баланс Crypto Pay" }
+      ];
+      try {
+        await bot.api.setMyCommands(userCommands, { scope: { type: "default" } });
+        if (env.ADMIN_ID && /^\d+$/.test(env.ADMIN_ID)) {
+          await bot.api.setMyCommands(adminCommands, {
+            scope: { type: "chat", chat_id: Number(env.ADMIN_ID) }
+          });
         }
-            const webhookUrl = `${url.origin}/webhook`;
+      } catch (error) {
+        console.error("Could not configure Telegram command menus", error);
+      }
+      const webhookUrl = `${url.origin}/webhook`;
       await bot.api.setWebhook(webhookUrl, {
         secret_token: env.WEBHOOK_SECRET,
         allowed_updates: [...ALLOWED_UPDATES]
