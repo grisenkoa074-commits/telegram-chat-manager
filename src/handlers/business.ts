@@ -84,12 +84,11 @@ export function registerBusinessHandlers(bot: Bot): void {
       id: c.id, ownerId: c.user.id, userChatId: c.user_chat_id,
       enabled: c.is_enabled, rights: c.rights
     });
-    if (!await isAuthorizedUser(ctx.env, c.user.id)) {
-      await notifyOwner(ctx, c.user_chat_id, `Доступ к Chat Manager пока не выдан. Попроси владельца пригласить тебя командой /invite ${c.user.id}. После приглашения повторно подключать Business не потребуется.`);
-      return;
-    }
     const status = c.is_enabled ? "подключён" : "отключён";
-    await notifyOwner(ctx, c.user_chat_id, `Telegram Business ${status}.\nConnection ID: ${c.id}`);
+    const premium = await hasPremiumAccess(ctx.env,c.user.id);
+    await notifyOwner(ctx, c.user_chat_id, premium
+      ? `Telegram Business ${status}. Полный доступ активирован.`
+      : `Telegram Business ${status}. ИИ-менеджер и мониторинг удалённых/изменённых сообщений доступны после разовой оплаты 50 ⭐. Напиши боту /premium.`);
   });
 
   bot.on("business_message", async rawCtx => {
@@ -163,6 +162,7 @@ export function registerBusinessHandlers(bot: Bot): void {
       direction: "in", text: incomingText, media
     });
 
+    if (!await hasPremiumAccess(ctx.env,connection.owner_user_id)) return;
     const settings = await getSettings(ctx.env, connection.owner_user_id);
     if (!settings.ai_enabled || await isPaused(ctx.env, connectionId, message.chat.id)) return;
 
@@ -213,8 +213,9 @@ export function registerBusinessHandlers(bot: Bot): void {
         media: mediaOf(message as unknown as Record<string, any>)
       });
     }
+    const premium = await hasPremiumAccess(ctx.env,connection.owner_user_id);
     const settings = await getSettings(ctx.env, connection.owner_user_id);
-    if (settings.notify_edits && old) {
+    if (premium && settings.notify_edits && old) {
       const who = old.sender_name || old.username || `ID ${old.sender_id ?? "?"}`;
       await notifyOwner(ctx, connection.user_chat_id,
         `Пользователь ${who} изменил сообщение.\nБыло: ${old.text || "[медиа]"}\nСтало: ${nextText || "[медиа]"}`);
@@ -227,6 +228,7 @@ export function registerBusinessHandlers(bot: Bot): void {
     if (!deleted) return;
     const connection = await getConnection(ctx.env, deleted.business_connection_id);
     if (!connection) return;
+    if (!await hasPremiumAccess(ctx.env,connection.owner_user_id)) return;
     const rows = await deletedMessages(ctx.env, deleted.business_connection_id, deleted.chat.id, deleted.message_ids);
     const settings = await getSettings(ctx.env, connection.owner_user_id);
     if (!settings.notify_deletes || !rows.length) return;
