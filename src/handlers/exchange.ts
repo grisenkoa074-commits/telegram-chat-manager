@@ -13,31 +13,35 @@ function validStars(value: string): number | null {
   const amount = Number(value);
   return Number.isSafeInteger(amount) && amount >= 1 && amount <= 1000000 ? amount : null;
 }
-type TickerResponse = { tickers?: Array<{ symbol?: string; last?: string }> };
+type OrderBookResponse = { asks?: Array<[string, string]>; result?: { asks?: Array<[string, string]> } };
 
-async function getExchangeQuote(ctx: AppContext, asset: ExchangeAsset, stars: number): Promise<{ amount: string; usdValue: number; price: number } | null> {
+async function getExchangeQuote(ctx: AppContext, asset: ExchangeAsset, stars: number): Promise<{ amount: string; usdValue: number; price: number; markupPct: number } | null> {
   const rateRow = await ctx.env.DB.prepare("SELECT value FROM settings WHERE key='stars_usd_rate'").first<{ value: string }>();
   const usdPerStar = Number(rateRow?.value ?? "0.01");
-  if (!Number.isFinite(usdPerStar) || usdPerStar <= 0) return null;
-
+  const markupRow = await ctx.env.DB.prepare("SELECT value FROM settings WHERE key='exchange_markup_pct'").first<{ value: string }>();
+  const markupPct = Number(markupRow?.value ?? "2");
+  if (!Number.isFinite(usdPerStar) || usdPerStar <= 0 || !Number.isFinite(markupPct) || markupPct < 0 || markupPct > 25) return null;
   const usdValue = stars * usdPerStar;
-  if (asset === "USDT") {
-    return { amount: usdValue.toFixed(8).replace(/0+$/, "").replace(/\.$/, ""), usdValue, price: 1 };
-  }
-
-  const symbol = `${asset}-USDT`;
-  const url = `https://exchange.api.testnet.xrocket.exchange/api/v1/ticker/24h?symbols=${encodeURIComponent(symbol)}`;
+  const spendableUsd = usdValue / (1 + markupPct / 100);
+  if (asset === "USDT") return { amount: spendableUsd.toFixed(8).replace(/0+$/, "").replace(/\.$/, ""), usdValue, price: 1, markupPct };
+  const symbol = asset + "-USDT";
+  const url = "https://exchange.api.testnet.xrocket.exchange/api/v1/orderbook?symbol=" + encodeURIComponent(symbol) + "&depth=100";
   const response = await fetch(url, { headers: { Accept: "application/json" } });
-  if (!response.ok) throw new Error(`xRocket ticker HTTP ${response.status}`);
-  const data = await response.json() as TickerResponse;
-  const ticker = data.tickers?.find(item => item.symbol === symbol);
-  const price = Number(ticker?.last);
-  if (!Number.isFinite(price) || price <= 0) return null;
-
-  const amount = usdValue / price;
-  return { amount: amount.toFixed(8).replace(/0+$/, "").replace(/\.$/, ""), usdValue, price };
+  if (!response.ok) throw new Error("xRocket orderbook HTTP " + response.status);
+  const data = await response.json() as OrderBookResponse;
+  const asks = data.asks ?? data.result?.asks ?? [];
+  if (!asks.length) return null;
+  let remainingUsd = spendableUsd, received = 0, totalCost = 0;
+  for (const [priceText, sizeText] of asks) {
+    const price = Number(priceText), size = Number(sizeText);
+    if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(size) || size <= 0) continue;
+    const used = Math.min(remainingUsd, price * size);
+    received += used / price; totalCost += used; remainingUsd -= used;
+    if (remainingUsd <= 1e-10) break;
+  }
+  if (remainingUsd > 1e-8 || received <= 0) return null;
+  return { amount: received.toFixed(8).replace(/0+$/, "").replace(/\.$/, ""), usdValue, price: totalCost / received, markupPct };
 }
-
 async function createExchangeInvoice(ctx: AppContext, asset: ExchangeAsset, stars: number, destination: "internal"|"external", address: string|null): Promise<void> {
   if (!ctx.from || !ctx.chat) return;
   const orderId = crypto.randomUUID();
