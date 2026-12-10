@@ -13,6 +13,31 @@ function validStars(value: string): number | null {
   const amount = Number(value);
   return Number.isSafeInteger(amount) && amount >= 1 && amount <= 1000000 ? amount : null;
 }
+type TickerResponse = { tickers?: Array<{ symbol?: string; last?: string }> };
+
+async function getExchangeQuote(ctx: AppContext, asset: ExchangeAsset, stars: number): Promise<{ amount: string; usdValue: number; price: number } | null> {
+  const rateRow = await ctx.env.DB.prepare("SELECT value FROM settings WHERE key='stars_usd_rate'").first<{ value: string }>();
+  const usdPerStar = Number(rateRow?.value ?? "0.01");
+  if (!Number.isFinite(usdPerStar) || usdPerStar <= 0) return null;
+
+  const usdValue = stars * usdPerStar;
+  if (asset === "USDT") {
+    return { amount: usdValue.toFixed(8).replace(/0+$/, "").replace(/\.$/, ""), usdValue, price: 1 };
+  }
+
+  const symbol = `${asset}-USDT`;
+  const url = `https://exchange.api.testnet.xrocket.exchange/api/v1/ticker/24h?symbols=${encodeURIComponent(symbol)}`;
+  const response = await fetch(url, { headers: { Accept: "application/json" } });
+  if (!response.ok) throw new Error(`xRocket ticker HTTP ${response.status}`);
+  const data = await response.json() as TickerResponse;
+  const ticker = data.tickers?.find(item => item.symbol === symbol);
+  const price = Number(ticker?.last);
+  if (!Number.isFinite(price) || price <= 0) return null;
+
+  const amount = usdValue / price;
+  return { amount: amount.toFixed(8).replace(/0+$/, "").replace(/\.$/, ""), usdValue, price };
+}
+
 async function createExchangeInvoice(ctx: AppContext, asset: ExchangeAsset, stars: number, destination: "internal"|"external", address: string|null): Promise<void> {
   if (!ctx.from || !ctx.chat) return;
   const orderId = crypto.randomUUID();
@@ -111,12 +136,27 @@ export function registerExchangeHandlers(bot: Bot): void {
       const amount=validStars(messageText.trim());
       if(!amount){await ctx.reply("Нужно отправить целое число Stars от 1 до 1 000 000. Например: 500.");return;}
       if(!draft.asset||!ASSETS.includes(draft.asset)){await ctx.reply("Выбор криптовалюты потерян. Начни заново: /exchange");return;}
+      let quote: { amount: string; usdValue: number; price: number } | null;
+      try {
+        quote = await getExchangeQuote(ctx, draft.asset, amount);
+      } catch (error) {
+        console.error("Could not fetch xRocket market quote", error);
+        await ctx.reply("Не удалось получить текущий курс xRocket. Попробуй ещё раз через минуту.");
+        return;
+      }
+      if (!quote) {
+        await ctx.reply(`Сейчас xRocket не предоставляет котировку для ${draft.asset}/USDT. Выбери другой актив командой /exchange.`);
+        return;
+      }
       await ctx.env.DB.prepare("UPDATE exchange_drafts SET stars_amount=?,stage='destination',updated_at=CURRENT_TIMESTAMP WHERE user_id=?")
         .bind(amount,ctx.from.id).run();
       const keyboard=new InlineKeyboard()
         .text("👛 На внутренний баланс","exchange:destination:internal").row()
         .text("📤 На внешний кошелёк","exchange:destination:external");
-      await ctx.reply(`Сумма: ${amount} Stars.\n\nКуда зачислить ${draft.asset} после обмена?`,{reply_markup:keyboard});
+      const rateText = draft.asset === "USDT"
+        ? "Цена USDT принята за 1 USD (ориентир)"
+        : `Цена ${draft.asset}: ${quote.price.toFixed(8)} USDT`;
+      await ctx.reply(`📊 ПРЕДВАРИТЕЛЬНЫЙ РАСЧЁТ\n\nОплата: ${amount} Stars\nКурс Stars: 1 Star = ${(quote.usdValue / amount).toFixed(4)} USD\nСтоимость: ≈ ${quote.usdValue.toFixed(4)} USD\n${rateText}\n\nОриентировочно к получению: ${quote.amount} ${draft.asset}\n\nКуда зачислить ${draft.asset}?\n\nВажно: расчёт основан на последней рыночной цене xRocket, без учёта торговых комиссий и изменения цены. Финальная сумма подтверждается при обработке заявки.`,{reply_markup:keyboard});
       return;
     }
     if(draft.stage==="address"){
