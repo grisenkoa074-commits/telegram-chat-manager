@@ -176,7 +176,7 @@ export default {
       ];
       try {
         await bot.api.setMyCommands(userCommands, { scope: { type: "default" } });
-        if (env.ADMIN_ID && /^\\d+$/.test(env.ADMIN_ID)) {
+        if (env.ADMIN_ID && /^\d+$/.test(env.ADMIN_ID)) {
           await bot.api.setMyCommands(adminCommands, {
             scope: { type: "chat", chat_id: Number(env.ADMIN_ID) }
           });
@@ -209,7 +209,7 @@ export default {
         }
         const paidAsset = invoice.paid_asset || invoice.asset;
         const paidAmount = invoice.paid_amount || invoice.amount;
-        if (!paidAsset || !paidAmount || !/^\\d+(?:\\.\\d+)?$/.test(paidAmount)) {
+        if (!paidAsset || !paidAmount || !/^\d+(?:\\.\d+)?$/.test(paidAmount)) {
           return json({ error: "Invalid paid invoice payload" }, 400);
         }
         const invoiceId = invoice.invoice_id as number;
