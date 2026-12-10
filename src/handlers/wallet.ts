@@ -28,6 +28,9 @@ function asset(s: string): string | null {
   const value = s.toUpperCase();
   return ["USDT","TON","BTC","ETH","LTC","BNB","TRX","USDC"].includes(value) ? value : null;
 }
+function internalAsset(s: string): string | null {
+  return s.toUpperCase() === "USD" ? "USD" : asset(s);
+}
 function isAdmin(ctx: AppContext): boolean {
   return Boolean(ctx.from && String(ctx.from.id) === ctx.env.ADMIN_ID);
 }
@@ -85,9 +88,9 @@ export function registerWalletHandlers(bot: Bot): void {
     const ctx = raw as AppContext;
     if (ctx.chat?.type !== "private" || !ctx.from) return;
     const [assetText="", amount=""] = args(ctx);
-    const coin = asset(assetText);
+    const coin = internalAsset(assetText);
     if (!coin || !validAmount(amount)) {
-      await ctx.reply("Формат: /sendcheck USDT 10");
+      await ctx.reply("Формат: /sendcheck USD 10 или /sendcheck USDT 10");
       return;
     }
     const code = crypto.randomUUID().replace(/-/g, "");
