@@ -8,6 +8,7 @@ export interface Env {
   WEBHOOK_SECRET: string;
   CRYPTO_PAY_TOKEN?: string;
   XROCKET_API_TOKEN?: string;
+  XROCKET_MAINNET_API_TOKEN?: string;
   OPENAI_BASE_URL?: string;
   OPENAI_MODEL?: string;
   LEADS_CHAT_ID?: string;
