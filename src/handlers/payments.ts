@@ -88,7 +88,7 @@ export function registerPaymentHandlers(bot: Bot): void {
         await ctx.reply("⭐ Этот платёж уже зарегистрирован. Проверить заявку: /myexchanges");
         return;
       }
-      await ctx.reply("✅ Stars получены. Заявка #"+exchange.order_id.slice(0,8)+" принята. Обмен ещё не завершён: криптовалюта будет зачислена после фактической конвертации. Статус: /myexchanges");
+      await ctx.reply("✅ Оплата Stars получена. Заявка #"+exchange.order_id.slice(0,8)+" принята.\n\n🧊 Сумма "+(exchange.quoted_amount??"") +" "+exchange.asset+" заморожена и ожидает покупки на xRocket. Сейчас это не доступный баланс. После покупки криптовалюта будет зачислена автоматически.\n\nСтатус: /myexchanges");
       try {
         await ctx.api.sendMessage(Number(ctx.env.ADMIN_ID),[
           "🔄 НОВАЯ ЗАЯВКА НА ОБМЕН STARS",
