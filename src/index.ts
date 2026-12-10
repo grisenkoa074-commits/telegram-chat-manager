@@ -160,7 +160,8 @@ export default {
         { command: "fees", description: "Накопленные комиссии бота" },
         { command: "starrate", description: "Курс Stars для пополнения баланса" },
         { command: "exchangeorders", description: "Заявки на обмен Stars" },
-        { command: "exchangecomplete", description: "Завершить заявку на обмен" }
+        { command: "exchangecomplete", description: "Завершить заявку на обмен" },
+        { command: "xrocketstatus", description: "Проверить подключение xRocket Testnet" }
       ];
       try {
         await bot.api.setMyCommands(userCommands, { scope: { type: "default" } });
