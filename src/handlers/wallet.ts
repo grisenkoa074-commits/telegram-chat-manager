@@ -84,6 +84,7 @@ export function registerWalletHandlers(bot: Bot): void {
 
   bot.command("depositstars", async raw => createStarsDeposit(raw as AppContext));
   bot.command("deposit", async raw => createStarsDeposit(raw as AppContext));
+  bot.command("deposit", async raw => createStarsDeposit(raw as AppContext));
 
   bot.command("starrate", async raw => {
     const ctx = raw as AppContext;
