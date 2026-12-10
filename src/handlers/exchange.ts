@@ -1,0 +1,147 @@
+import { InlineKeyboard } from "grammy";
+import type { Bot } from "grammy";
+import type { AppContext } from "../types";
+
+const ASSETS = ["USDT","TON","BTC","ETH","LTC","BNB","TRX","USDC"] as const;
+type ExchangeAsset = typeof ASSETS[number];
+
+function isAdmin(ctx: AppContext): boolean {
+  return Boolean(ctx.from && String(ctx.from.id) === ctx.env.ADMIN_ID);
+}
+function validStars(value: string): number | null {
+  if (!/^\\d+$/.test(value)) return null;
+  const amount = Number(value);
+  return Number.isSafeInteger(amount) && amount >= 1 && amount <= 1000000 ? amount : null;
+}
+async function createExchangeInvoice(ctx: AppContext, asset: ExchangeAsset, stars: number, destination: "internal"|"external", address: string|null): Promise<void> {
+  if (!ctx.from || !ctx.chat) return;
+  const orderId = crypto.randomUUID();
+  const payload = `exchange:${ctx.from.id}:${orderId}`;
+  await ctx.env.DB.prepare("INSERT INTO exchange_orders(order_id,payload,user_id,asset,stars_amount,destination,address,status) VALUES(?,?,?,?,?,?,?,'pending_payment')")
+    .bind(orderId,payload,ctx.from.id,asset,stars,destination,address).run();
+  await ctx.env.DB.prepare("DELETE FROM exchange_drafts WHERE user_id=?").bind(ctx.from.id).run();
+  const destinationText = destination === "internal" ? "внутренний баланс бота" : "внешний кошелёк";
+  try {
+    await ctx.api.sendInvoice(ctx.chat.id,"Обмен Telegram Stars → "+asset,
+      `Заявка на обмен ${stars} Stars в ${asset}. Получение: ${destinationText}. Важно: зачисление произойдёт после фактической конвертации Stars владельцем сервиса.`,
+      payload,"XTR",[{label:`Заявка на обмен в ${asset}`,amount:stars}],{provider_token:""});
+  } catch (error) {
+    await ctx.env.DB.prepare("UPDATE exchange_orders SET status='invoice_error' WHERE order_id=? AND status='pending_payment'").bind(orderId).run();
+    console.error("Could not create exchange invoice",error);
+    await ctx.reply("Не удалось создать счёт Stars. Попробуй начать заново: /exchange");
+  }
+}
+
+export function registerExchangeHandlers(bot: Bot): void {
+  bot.command("exchange", async raw => {
+    const ctx=raw as AppContext;
+    if(ctx.chat?.type!=="private"||!ctx.from)return;
+    await ctx.env.DB.prepare("INSERT INTO exchange_drafts(user_id,stage) VALUES(?,'asset') ON CONFLICT(user_id) DO UPDATE SET asset=NULL,stage='asset',stars_amount=NULL,destination=NULL,address=NULL,updated_at=CURRENT_TIMESTAMP")
+      .bind(ctx.from.id).run();
+    const keyboard=new InlineKeyboard();
+    for(const a of ASSETS) keyboard.text(a,"exchange:asset:"+a).row();
+    await ctx.reply("🔄 ОБМЕН STARS НА КРИПТОВАЛЮТУ\n\nВыбери криптовалюту, которую хочешь получить:",{reply_markup:keyboard});
+  });
+
+  bot.callbackQuery(/^exchange:asset:(USDT|TON|BTC|ETH|LTC|BNB|TRX|USDC)$/,async raw=>{
+    const ctx=raw as AppContext;
+    await ctx.answerCallbackQuery();
+    if(ctx.chat?.type!=="private"||!ctx.from)return;
+    const selected=ctx.match[1] as ExchangeAsset;
+    await ctx.env.DB.prepare("INSERT INTO exchange_drafts(user_id,asset,stage) VALUES(?,?,'amount') ON CONFLICT(user_id) DO UPDATE SET asset=excluded.asset,stage='amount',stars_amount=NULL,destination=NULL,address=NULL,updated_at=CURRENT_TIMESTAMP")
+      .bind(ctx.from.id,selected).run();
+    await ctx.reply(`Выбрано: ${selected}.\n\nОтправь следующим сообщением целое количество Stars для обмена (например, 500). Минимум — 1 Star.`);
+  });
+
+  bot.callbackQuery(/^exchange:destination:(internal|external)$/,async raw=>{
+    const ctx=raw as AppContext;
+    await ctx.answerCallbackQuery();
+    if(ctx.chat?.type!=="private"||!ctx.from)return;
+    const draft=await ctx.env.DB.prepare("SELECT asset,stars_amount,stage FROM exchange_drafts WHERE user_id=?")
+      .bind(ctx.from.id).first<{asset:ExchangeAsset;stars_amount:number;stage:string}>();
+    if(!draft||draft.stage!=="destination"||!ASSETS.includes(draft.asset)){
+      await ctx.reply("Заявка устарела. Начни заново: /exchange");return;
+    }
+    const destination=ctx.match[1] as "internal"|"external";
+    if(destination==="external"){
+      await ctx.env.DB.prepare("UPDATE exchange_drafts SET stage='address',destination='external',updated_at=CURRENT_TIMESTAMP WHERE user_id=?").bind(ctx.from.id).run();
+      await ctx.reply(`Отправь адрес внешнего кошелька для ${draft.asset}. Укажи адрес в правильной сети. Проверь его внимательно: после отправки транзакцию обычно нельзя отменить.`);
+      return;
+    }
+    await createExchangeInvoice(ctx,draft.asset,draft.stars_amount,"internal",null);
+  });
+
+  bot.on("message:text",async raw=>{
+    const ctx=raw as AppContext;
+    if(ctx.chat?.type!=="private"||!ctx.from||ctx.message?.text.startsWith("/"))return;
+    const draft=await ctx.env.DB.prepare("SELECT asset,stage,stars_amount,destination FROM exchange_drafts WHERE user_id=?")
+      .bind(ctx.from.id).first<{asset:ExchangeAsset|null;stage:string;stars_amount:number|null;destination:string|null}>();
+    if(!draft)return;
+    if(draft.stage==="amount"){
+      const amount=validStars(ctx.message.text.trim());
+      if(!amount){await ctx.reply("Нужно отправить целое число Stars от 1 до 1 000 000. Например: 500.");return;}
+      if(!draft.asset||!ASSETS.includes(draft.asset)){await ctx.reply("Выбор криптовалюты потерян. Начни заново: /exchange");return;}
+      await ctx.env.DB.prepare("UPDATE exchange_drafts SET stars_amount=?,stage='destination',updated_at=CURRENT_TIMESTAMP WHERE user_id=?")
+        .bind(amount,ctx.from.id).run();
+      const keyboard=new InlineKeyboard()
+        .text("👛 На внутренний баланс","exchange:destination:internal").row()
+        .text("📤 На внешний кошелёк","exchange:destination:external");
+      await ctx.reply(`Сумма: ${amount} Stars.\n\nКуда зачислить ${draft.asset} после обмена?`,{reply_markup:keyboard});
+      return;
+    }
+    if(draft.stage==="address"){
+      const address=ctx.message.text.trim();
+      if(address.length<12||address.length>200||/\\s/.test(address)){
+        await ctx.reply("Адрес выглядит некорректно. Отправь адрес одной строкой, без пробелов.");return;
+      }
+      if(!draft.asset||!draft.stars_amount){await ctx.reply("Заявка устарела. Начни заново: /exchange");return;}
+      await createExchangeInvoice(ctx,draft.asset,draft.stars_amount,"external",address);
+    }
+  });
+
+  bot.command("myexchanges",async raw=>{
+    const ctx=raw as AppContext;
+    if(ctx.chat?.type!=="private"||!ctx.from)return;
+    const rows=await ctx.env.DB.prepare("SELECT order_id,asset,stars_amount,destination,status,payout_amount,created_at FROM exchange_orders WHERE user_id=? ORDER BY created_at DESC LIMIT 10")
+      .bind(ctx.from.id).all<{order_id:string;asset:string;stars_amount:number;destination:string;status:string;payout_amount:string|null;created_at:string}>();
+    if(!rows.results.length){await ctx.reply("У тебя пока нет заявок на обмен. Создать: /exchange");return;}
+    const labels:Record<string,string>={pending_payment:"ожидает оплаты",paid_waiting_conversion:"оплачена, ожидает конвертации",completed:"завершена",invoice_error:"ошибка создания счёта"};
+    await ctx.reply("📋 ТВОИ ЗАЯВКИ\n\n"+rows.results.map(r=>`#${r.order_id.slice(0,8)} · ${r.stars_amount} Stars → ${r.asset}\nПолучение: ${r.destination==="internal"?"внутренний баланс":"внешний кошелёк"}\nСтатус: ${labels[r.status]??r.status}${r.payout_amount?"\nПолучено: "+r.payout_amount+" "+r.asset:""}`).join("\n\n"));
+  });
+
+  bot.command("exchangeorders",async raw=>{
+    const ctx=raw as AppContext;
+    if(!isAdmin(ctx))return;
+    const rows=await ctx.env.DB.prepare("SELECT order_id,user_id,asset,stars_amount,destination,address,status,created_at FROM exchange_orders WHERE status IN ('paid_waiting_conversion','pending_payment') ORDER BY created_at ASC LIMIT 30")
+      .all<{order_id:string;user_id:number;asset:string;stars_amount:number;destination:string;address:string|null;status:string;created_at:string}>();
+    if(!rows.results.length){await ctx.reply("Активных заявок на обмен нет.");return;}
+    await ctx.reply("🔄 ЗАЯВКИ НА ОБМЕН\n\n"+rows.results.map(r=>[`#${r.order_id.slice(0,8)} · ${r.status}`,`Пользователь: ${r.user_id}`,`Оплачено: ${r.stars_amount} Stars → ${r.asset}`,`Получение: ${r.destination==="internal"?"внутренний баланс":"внешний кошелёк"}`,r.address?`Адрес: ${r.address}`:"",`Завершить: /exchangecomplete ${r.order_id.slice(0,8)} СУММА`].filter(Boolean).join("\n")).join("\n\n"));
+  });
+
+  bot.command("exchangecomplete",async raw=>{
+    const ctx=raw as AppContext;
+    if(!isAdmin(ctx))return;
+    const parts=(typeof ctx.match==="string"?ctx.match:"").trim().split(/\\s+/);
+    const shortId=parts[0]??"", amount=parts[1]??"";
+    if(!/^[a-f0-9]{8}$/i.test(shortId)||!/^\\d+(?:\\.\\d{1,8})?$/.test(amount)||Number(amount)<=0){
+      await ctx.reply("Формат: /exchangecomplete ID СУММА\nПример: /exchangecomplete 12ab34cd 9.5");return;
+    }
+    const order=await ctx.env.DB.prepare("SELECT order_id,user_id,asset,destination,status FROM exchange_orders WHERE substr(order_id,1,8)=? COLLATE NOCASE")
+      .bind(shortId).first<{order_id:string;user_id:number;asset:string;destination:string;status:string}>();
+    if(!order||order.status!=="paid_waiting_conversion"){await ctx.reply("Оплаченная активная заявка с таким ID не найдена.");return;}
+    const updated=await ctx.env.DB.prepare("UPDATE exchange_orders SET status='completed',payout_amount=?,completed_at=CURRENT_TIMESTAMP WHERE order_id=? AND status='paid_waiting_conversion'")
+      .bind(amount,order.order_id).run();
+    if(updated.meta.changes!==1){await ctx.reply("Заявка уже обработана.");return;}
+    if(order.destination==="internal"){
+      await ctx.env.DB.prepare("INSERT OR IGNORE INTO wallet_ledger(user_id,asset,amount,entry_type,reference_id) VALUES(?,?,?,'stars_exchange',?)")
+        .bind(order.user_id,order.asset,amount,order.order_id).run();
+      await ctx.env.DB.prepare("INSERT INTO wallet_balances(user_id,asset,amount) SELECT user_id,asset,amount FROM wallet_ledger WHERE entry_type='stars_exchange' AND reference_id=? ON CONFLICT(user_id,asset) DO UPDATE SET amount=CAST(wallet_balances.amount AS REAL)+CAST(excluded.amount AS REAL),updated_at=CURRENT_TIMESTAMP")
+        .bind(order.order_id).run();
+      await ctx.reply(`✅ Заявка #${shortId} завершена. На внутренний баланс пользователя зачислено ${amount} ${order.asset}.`);
+      await ctx.api.sendMessage(order.user_id,`✅ Обмен завершён! На твой внутренний баланс зачислено ${amount} ${order.asset}. Проверить: /wallet`);
+    }else{
+      await ctx.reply(`Заявка #${shortId} отмечена завершённой. Убедись, что ${amount} ${order.asset} действительно отправлены на внешний адрес, прежде чем закрывать заявку.`);
+      await ctx.api.sendMessage(order.user_id,`✅ Заявка на обмен #${shortId} отмечена завершённой. Сумма: ${amount} ${order.asset}. Проверь внешний кошелёк.`);
+    }
+  });
+}
