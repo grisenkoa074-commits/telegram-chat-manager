@@ -14,4 +14,4 @@ database_name = "telegram-chat-manager"
 database_id = "bde364fa-1da0-4d9a-99a5-efe2beb9f8e0"
 
 [triggers]
-crons = []
+crons = ["* * * * *"]
