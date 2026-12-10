@@ -47,7 +47,7 @@ export function registerExchangeHandlers(bot: Bot): void {
     const ctx=raw as AppContext;
     await ctx.answerCallbackQuery();
     if(ctx.chat?.type!=="private"||!ctx.from)return;
-    const selected=ctx.match[1] as ExchangeAsset;
+    const selected=ctx.callbackQuery.data.split(":")[2] as ExchangeAsset;
     await ctx.env.DB.prepare("INSERT INTO exchange_drafts(user_id,asset,stage) VALUES(?,?,'amount') ON CONFLICT(user_id) DO UPDATE SET asset=excluded.asset,stage='amount',stars_amount=NULL,destination=NULL,address=NULL,updated_at=CURRENT_TIMESTAMP")
       .bind(ctx.from.id,selected).run();
     await ctx.reply(`Выбрано: ${selected}.\n\nОтправь следующим сообщением целое количество Stars для обмена (например, 500). Минимум — 1 Star.`);
@@ -62,7 +62,7 @@ export function registerExchangeHandlers(bot: Bot): void {
     if(!draft||draft.stage!=="destination"||!ASSETS.includes(draft.asset)){
       await ctx.reply("Заявка устарела. Начни заново: /exchange");return;
     }
-    const destination=ctx.match[1] as "internal"|"external";
+    const destination=ctx.callbackQuery.data.split(":")[2] as "internal"|"external";
     if(destination==="external"){
       await ctx.env.DB.prepare("UPDATE exchange_drafts SET stage='address',destination='external',updated_at=CURRENT_TIMESTAMP WHERE user_id=?").bind(ctx.from.id).run();
       await ctx.reply(`Отправь адрес внешнего кошелька для ${draft.asset}. Укажи адрес в правильной сети. Проверь его внимательно: после отправки транзакцию обычно нельзя отменить.`);
@@ -73,12 +73,13 @@ export function registerExchangeHandlers(bot: Bot): void {
 
   bot.on("message:text",async (raw,next)=>{
     const ctx=raw as AppContext;
-    if(ctx.chat?.type!=="private"||!ctx.from||ctx.message?.text.startsWith("/")){await next();return;}
+    const messageText=ctx.message?.text;
+    if(ctx.chat?.type!=="private"||!ctx.from||!messageText||messageText.startsWith("/")){await next();return;}
     const draft=await ctx.env.DB.prepare("SELECT asset,stage,stars_amount,destination FROM exchange_drafts WHERE user_id=?")
       .bind(ctx.from.id).first<{asset:ExchangeAsset|null;stage:string;stars_amount:number|null;destination:string|null}>();
     if(!draft){await next();return;}
     if(draft.stage==="amount"){
-      const amount=validStars(ctx.message.text.trim());
+      const amount=validStars(messageText.trim());
       if(!amount){await ctx.reply("Нужно отправить целое число Stars от 1 до 1 000 000. Например: 500.");return;}
       if(!draft.asset||!ASSETS.includes(draft.asset)){await ctx.reply("Выбор криптовалюты потерян. Начни заново: /exchange");return;}
       await ctx.env.DB.prepare("UPDATE exchange_drafts SET stars_amount=?,stage='destination',updated_at=CURRENT_TIMESTAMP WHERE user_id=?")
@@ -90,7 +91,7 @@ export function registerExchangeHandlers(bot: Bot): void {
       return;
     }
     if(draft.stage==="address"){
-      const address=ctx.message.text.trim();
+      const address=messageText.trim();
       if(address.length<12||address.length>200||/\\s/.test(address)){
         await ctx.reply("Адрес выглядит некорректно. Отправь адрес одной строкой, без пробелов.");return;
       }
