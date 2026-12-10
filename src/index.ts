@@ -78,6 +78,14 @@ export default {
       } catch (error) {
         checks.telegramApiError = error instanceof Error ? error.message : String(error);
       }
+      try {
+        const lastError = await env.DB.prepare(
+          "SELECT error_name, error_message, update_id, created_at FROM webhook_errors ORDER BY id DESC LIMIT 1"
+        ).first();
+        checks.lastWebhookError = lastError ?? null;
+      } catch {
+        checks.lastWebhookError = null;
+      }
       return json({ ok: !checks.databaseError && !checks.telegramApiError, ...checks });
     }
 
