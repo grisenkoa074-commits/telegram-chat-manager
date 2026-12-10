@@ -155,7 +155,7 @@ export async function runTonAuto(env: Env): Promise<void> {
     if (!tx.lt || !tx.hash) continue;
     const msg = tx.in_msg;
     const nano = msg?.value ?? "0";
-    if (msg?.source && !msg.bounced && BigInt(nano) > 0n) {
+    if (msg?.source && msg.destination && tx.account && msg.destination.toLowerCase() === tx.account.toLowerCase() && !msg.bounced && BigInt(nano) > 0n) {
       await env.DB.prepare("INSERT OR IGNORE INTO ton_auto_deposits(tx_hash,lt,amount_nano,amount_ton,status) VALUES(?,?,?,?, 'detected')")
         .bind(tx.hash,tx.lt,nano,nanoToTon(nano)).run();
     }
