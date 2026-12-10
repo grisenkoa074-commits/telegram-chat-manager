@@ -21,7 +21,10 @@ export async function sendSectionPhoto(
     try {
       const message = ctx.callbackQuery.message;
       if (message && "photo" in message) {
-        await ctx.editMessageCaption("Раздел открыт.", { reply_markup: { inline_keyboard: [] } });
+        await ctx.editMessageCaption({
+          caption: "Раздел открыт.",
+          reply_markup: { inline_keyboard: [] }
+        });
       } else {
         await ctx.editMessageText("Раздел открыт.", { reply_markup: { inline_keyboard: [] } });
       }
