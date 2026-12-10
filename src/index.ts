@@ -69,7 +69,8 @@ export default {
         secret_token: env.WEBHOOK_SECRET,
         allowed_updates: [...ALLOWED_UPDATES]
       });
-      return json({ ok: true, webhook: webhookUrl });
+      const webhookInfo = await bot.api.getWebhookInfo();
+      return json({ ok: true, webhook: webhookUrl, webhookInfo });
     }
 
     if (url.pathname === "/webhook" && request.method === "POST") {
