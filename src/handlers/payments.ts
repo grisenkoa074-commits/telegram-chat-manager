@@ -47,7 +47,7 @@ export function registerPaymentHandlers(bot: Bot): void {
     const deposit = await ctx.env.DB.prepare("SELECT user_id,stars_amount,status FROM stars_deposits WHERE payload=?")
       .bind(query.invoice_payload).first<{user_id:number;stars_amount:number;status:string}>();
     const validDeposit = Boolean(deposit && deposit.user_id===query.from.id && deposit.status==="pending" && query.currency==="XTR" && query.total_amount===deposit.stars_amount);
-    if (!validDeposit) { await ctx.answerPreCheckoutQuery(false,"Счёт пополнения недействителен или уже использован. Создай новый: /deposit"); return; }
+    if (!validDeposit) { await ctx.answerPreCheckoutQuery(false,"Счёт пополнения недействителен или уже использован. Создай новый: /depositstars"); return; }
     await ctx.answerPreCheckoutQuery(true);
   });
 
