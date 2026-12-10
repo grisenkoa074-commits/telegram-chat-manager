@@ -138,7 +138,7 @@ export function registerBusinessHandlers(bot: Bot): void {
           `Режим вне графика: ${settings.schedule_mode === "ai" ? "ИИ отвечает" : "автоответ вместо ИИ"}`,
           "",
           "Для снятия паузы: /start_ai. Для паузы: /stop_ai."
-        ].join("\\n");
+        ].join(String.fromCharCode(10));
         await notifyOwner(ctx, connection.user_chat_id, status);
         return;
       }
