@@ -18,6 +18,7 @@ async function ensureTables(env: Env): Promise<void> {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS ton_auto_state (id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL DEFAULT 0, last_lt TEXT NOT NULL DEFAULT '0', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
   await env.DB.prepare("INSERT OR IGNORE INTO ton_auto_state(id,enabled,last_lt) VALUES(1,0,'0')").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS ton_auto_deposits (tx_hash TEXT PRIMARY KEY, lt TEXT NOT NULL, amount_nano TEXT NOT NULL, amount_ton TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'detected', transfer_id TEXT, order_id TEXT, sold_ton TEXT, received_usdt TEXT, error TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS exchange_orders (order_id TEXT PRIMARY KEY,payload TEXT NOT NULL UNIQUE,user_id INTEGER NOT NULL,asset TEXT NOT NULL,stars_amount INTEGER NOT NULL,destination TEXT NOT NULL,address TEXT,quoted_amount TEXT,quote_price TEXT,markup_pct TEXT,status TEXT NOT NULL DEFAULT 'pending_payment',telegram_payment_charge_id TEXT UNIQUE,payout_amount TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,paid_at TEXT,completed_at TEXT)").run();
   const columns = await env.DB.prepare("PRAGMA table_info(exchange_orders)").all<{name:string}>();
   const existing = new Set(columns.results.map(column => column.name));
   for (const [name, type] of [["payout_status","TEXT"],["payout_client_id","TEXT"],["payout_withdrawal_id","TEXT"],["payout_tx_hash","TEXT"],["payout_error","TEXT"]] as const) {
@@ -192,7 +193,7 @@ async function finishExternalPayout(env: Env, row: {order_id:string;user_id:numb
 }
 async function processExternalUsdtPayouts(env: Env, token: string): Promise<void> {
   const rows = await env.DB.prepare(
-    "SELECT order_id,user_id,address,quoted_amount,payout_status FROM exchange_orders WHERE status='paid_waiting_conversion' AND destination='external' AND asset='USDT' ORDER BY created_at ASC LIMIT 10"
+    "SELECT order_id,user_id,address,quoted_amount,payout_amount,payout_status FROM exchange_orders WHERE status='paid_waiting_conversion' AND destination='external' AND asset='USDT' ORDER BY created_at ASC LIMIT 10"
   ).all<{order_id:string;user_id:number;address:string|null;quoted_amount:string|null;payout_status:string|null}>();
   for (const row of rows.results) {
     try {
@@ -279,7 +280,7 @@ async function processExternalUsdtPayouts(env: Env, token: string): Promise<void
         } catch { continue; }
         const status = (withdrawal.status ?? "").toUpperCase();
         if (status === "COMPLETED") {
-          await finishExternalPayout(env,{...row,quoted_amount:row.quoted_amount},withdrawal.txHash,withdrawal.txLink);
+          await finishExternalPayout(env,{...row,quoted_amount:row.payout_amount ?? row.quoted_amount},withdrawal.txHash,withdrawal.txLink);
         } else if (status === "FAIL") {
           await env.DB.prepare("UPDATE exchange_orders SET payout_status='failed',payout_error='xRocket сообщил FAIL по выводу.' WHERE order_id=?").bind(row.order_id).run();
           await notifyAdmin(env,"❌ Автовыплата USDT завершилась ошибкой xRocket. Заявка: "+row.order_id);
