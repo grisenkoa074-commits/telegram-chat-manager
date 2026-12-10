@@ -62,7 +62,7 @@ export function registerWalletHandlers(bot: Bot): void {
     }
     let quote;
     try {
-      quote = await quoteStarsDeposit(ctx.env, coin, Number(amount));
+      quote = await quoteStarsDeposit(ctx.env, coin as "USD" | "USDT", Number(amount));
     } catch (error) {
       await ctx.reply(error instanceof Error ? error.message : "Не удалось рассчитать цену.");
       return;
