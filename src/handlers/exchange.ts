@@ -160,7 +160,7 @@ export function registerExchangeHandlers(bot: Bot): void {
       const amount=validStars(messageText.trim());
       if(!amount){await ctx.reply("Нужно отправить целое число Stars от 1 до 1 000 000. Например: 500.");return;}
       if(!draft.asset||!ASSETS.includes(draft.asset)){await ctx.reply("Выбор криптовалюты потерян. Начни заново: /exchange");return;}
-      let quote: { amount: string; usdValue: number; price: number } | null;
+      let quote: { amount: string; usdValue: number; price: number; markupPct: number } | null;
       try {
         quote = await getExchangeQuote(ctx, draft.asset, amount);
       } catch (error) {
