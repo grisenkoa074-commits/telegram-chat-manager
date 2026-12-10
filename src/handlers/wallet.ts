@@ -48,16 +48,15 @@ export function registerWalletHandlers(bot: Bot): void {
     await ctx.reply(`👛 ТВОЙ БАЛАНС\nTelegram ID: ${ctx.from.id}\n\n${body}\n\nПополнение: /deposit USDT 10`);
   });
 
-  bot.command("deposit", async raw => {
-    const ctx = raw as AppContext;
+  const createStarsDeposit = async (ctx: AppContext): Promise<void> => {
     if (ctx.chat?.type !== "private" || !ctx.from) {
-      await ctx.reply("Пополнение доступно в личном чате с ботом.");
+      await ctx.reply("Пополнение Stars доступно в личном чате с ботом.");
       return;
     }
     const [assetText="", amount=""] = args(ctx);
     const coin = ["USD","USDT"].includes(assetText.toUpperCase()) ? assetText.toUpperCase() : null;
     if (!coin || !validAmount(amount) || Number(amount) > 100000) {
-      await ctx.reply("Формат: /deposit USD 10 или /deposit USDT 10. Пополнение проходит прямо в Telegram через Stars.");
+      await ctx.reply("Формат: /depositstars USD 10 или /depositstars USDT 10. Пополнение будет оплачено Telegram Stars.");
       return;
     }
     const rateRow = await ctx.env.DB.prepare("SELECT value FROM settings WHERE key='stars_usd_rate'").first<{value:string}>();
@@ -78,9 +77,13 @@ export function registerWalletHandlers(bot: Bot): void {
       await ctx.api.sendInvoice(ctx.chat.id,"Пополнение внутреннего баланса",`Зачисление: ${amount} ${coin}. Курс: 1 Star = ${usdPerStar.toFixed(4)} USD. Оплата проходит внутри Telegram.`,payload,"XTR",[{label:`Пополнение на ${amount} ${coin}`,amount:stars}],{provider_token:""});
     } catch (error) {
       console.error("Telegram Stars deposit invoice error",error);
+      await ctx.env.DB.prepare("UPDATE stars_deposits SET status='failed' WHERE payload=? AND status='pending'").bind(payload).run();
       await ctx.reply("Не удалось создать счёт. Попробуй ещё раз позже.");
     }
-  });
+  };
+
+  bot.command("depositstars", async raw => createStarsDeposit(raw as AppContext));
+  bot.command("deposit", async raw => createStarsDeposit(raw as AppContext));
 
   bot.command("starrate", async raw => {
     const ctx = raw as AppContext;
