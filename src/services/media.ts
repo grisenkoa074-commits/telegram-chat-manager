@@ -3,12 +3,15 @@ import type { InlineKeyboard } from "grammy";
 
 type MediaKind = "menu" | "settings" | "wallet" | "exchange" | "error";
 
+// SVG source artwork is stored in this repository. wsrv.nl converts it to JPEG,
+// which Telegram can reliably fetch as a photo from a public URL.
+const REPOSITORY_MEDIA = "https://raw.githubusercontent.com/grisenkoa074-commits/telegram-chat-manager/main/assets/";
 const PHOTOS: Record<MediaKind, string> = {
-  menu: "https://placehold.co/720x420/172b4d/ffffff.png?text=MAIN+MENU",
-  settings: "https://placehold.co/720x420/202b48/ffffff.png?text=SETTINGS",
-  wallet: "https://placehold.co/720x420/153b4a/ffffff.png?text=CRYPTO+WALLET",
-  exchange: "https://placehold.co/720x420/382d59/ffffff.png?text=STARS+EXCHANGE",
-  error: "https://placehold.co/720x420/4a2632/ffffff.png?text=ERROR"
+  menu: "https://wsrv.nl/?url=" + encodeURIComponent(REPOSITORY_MEDIA + "menu.svg") + "&output=jpg&w=960&h=540&fit=cover",
+  settings: "https://wsrv.nl/?url=" + encodeURIComponent(REPOSITORY_MEDIA + "settings.svg") + "&output=jpg&w=960&h=540&fit=cover",
+  wallet: "https://wsrv.nl/?url=" + encodeURIComponent(REPOSITORY_MEDIA + "wallet.svg") + "&output=jpg&w=960&h=540&fit=cover",
+  exchange: "https://wsrv.nl/?url=" + encodeURIComponent(REPOSITORY_MEDIA + "exchange.svg") + "&output=jpg&w=960&h=540&fit=cover",
+  error: "https://wsrv.nl/?url=" + encodeURIComponent(REPOSITORY_MEDIA + "error.svg") + "&output=jpg&w=960&h=540&fit=cover"
 };
 
 export async function sendSectionPhoto(
@@ -33,7 +36,10 @@ export async function sendSectionPhoto(
     }
   }
   try {
-    await ctx.replyWithPhoto(PHOTOS[kind], { caption, ...(keyboard ? { reply_markup: keyboard } : {}) });
+    await ctx.replyWithPhoto(PHOTOS[kind], {
+      caption,
+      ...(keyboard ? { reply_markup: keyboard } : {})
+    });
   } catch (error) {
     console.error("Section image delivery failed", { kind, error });
     await ctx.reply(caption, keyboard ? { reply_markup: keyboard } : {});
