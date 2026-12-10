@@ -1,190 +1,78 @@
 # Telegram Chat Manager — Cloudflare Workers
 
-Новая TypeScript-реализация Telegram Business AI CRM. Существующий Python-бот и его файлы сохранены: Cloudflare Worker запускается из `src/index.ts`, Python-файлы не затрагиваются.
+TypeScript Telegram Business AI CRM на Cloudflare Workers, grammY и D1. Telegram updates забираются через scheduled polling (Cron Trigger) примерно раз в минуту; входящий webhook не используется.
 
 ## Возможности
 
-- Telegram Business webhook: `business_connection`, `business_message`, `edited_business_message`, `deleted_business_messages`.
-- D1: подключения, история сообщений, пауза ИИ по чату, изолированные настройки и шаблоны каждого пользователя, приглашения, состояние админ-панели, дедупликация webhook и лиды.
-- grammY для Telegram Bot API; без long polling.
-- OpenAI-compatible Chat Completions через обычный `fetch`.
+- Telegram Business: `business_connection`, `business_message`, `edited_business_message`, `deleted_business_messages`.
+- D1: подключения, история сообщений, пауза ИИ по чату, изолированные настройки и шаблоны каждого пользователя, приглашения, состояние админ-панели, дедупликация обновлений и лиды.
+- OpenAI-compatible Chat Completions.
 - Фоновая генерация ответов через Cloudflare `executionCtx.waitUntil()`.
-- Часы работы и IANA timezone через встроенный `Intl.DateTimeFormat`.
+- Часы работы и IANA timezone.
 - Команды владельца в бизнес-чате: `/stop_ai`, `/start_ai`, `/lead`, `!оплата` или `/info`.
-- Персональная панель в личном чате с ботом: `/start`, `/settings` для владельца и приглашённых пользователей.\n- Управление доступом владельцем: `/invite TELEGRAM_ID`, `/users`, `/revoke TELEGRAM_ID`.
+- Персональная панель: `/start`, `/settings`.
+- Управление доступом: `/invite TELEGRAM_ID`, `/users`, `/revoke TELEGRAM_ID`.
 
-## Структура
+## Важно о режиме без webhook
 
-```text
-.
-├── src/
-│   ├── index.ts
-│   ├── types.ts
-│   ├── handlers/
-│   │   ├── admin.ts
-│   │   └── business.ts
-│   ├── services/
-│   │   ├── ai.ts
-│   │   └── schedule.ts
-│   └── db/
-│       └── queries.ts
-├── schema.sql
-├── wrangler.toml
-├── package.json
-├── tsconfig.json
-├── .dev.vars.example
-└── README.md
-```
+Cloudflare Worker не поддерживает постоянно работающий процесс long polling. Поэтому проект использует Cron Trigger: раз в минуту Worker вызывает Telegram `getUpdates`, обрабатывает накопившиеся обновления и хранит последний обработанный update_id в D1. Из-за этого ответы могут приходить с задержкой примерно до минуты (иногда дольше при очереди или сбое). Это не непрерывный long polling.
 
-Старые `main.py`, `database.py`, `config.py`, `handlers/*.py` и `utils/` оставлены на месте для обратной совместимости.
-
-## 1. Создать Telegram-бота и включить Business
+## 1. Telegram Bot
 
 1. Создай бота через [@BotFather](https://t.me/BotFather) командой `/newbot`.
-2. В настройках бота открой **Bot Settings → Business Mode** и включи Business Mode, если этот пункт доступен для бота.
-3. В Telegram открой **Settings → Telegram Business → Chatbots** (название раздела может отличаться в зависимости от клиента/версии).
-4. Выбери своего бота, укажи чаты, которыми ему разрешено управлять, и выдай необходимые права. Для этого проекта нужны права на получение сообщений и отправку ответов; для удаления команд владельца дополнительно требуется право удаления сообщений.
-5. Скопируй Telegram Bot Token. Не публикуй его в Git.
+2. Включи Business Mode в Bot Settings → Business Mode, если доступно.
+3. В Telegram открой Settings → Telegram Business → Chatbots, выбери бота и выдай необходимые права.
+4. Сохрани токен бота в Cloudflare Secret `BOT_TOKEN`. Не публикуй токен в Git.
 
-Telegram Business подключается пользователем к боту. Сам Worker не может включить Business Mode или выдать права за пользователя.
+## 2. Секреты Cloudflare
 
-## 2. Создать Cloudflare D1
+В Cloudflare Dashboard → Workers & Pages → `telegram-chat-manager-bot` → Settings → Variables and Secrets добавь как Secret:
 
-Установи Node.js LTS и выполни в корне репозитория:
+- `BOT_TOKEN`
+- `ADMIN_ID`
+- `OPENAI_API_KEY`
+
+Обычные переменные `OPENAI_BASE_URL` и `OPENAI_MODEL` уже заданы в `wrangler.toml`.
+
+## 3. База данных и деплой
+
+D1 binding должен называться `DB` и указывать на базу `telegram-chat-manager`. Применить схему:
 
 ```bash
 npm install
-npx wrangler login
-npx wrangler d1 create telegram-chat-manager
-```
-
-Wrangler выведет `database_id`. Вставь его вместо `REPLACE_WITH_D1_DATABASE_ID` в `wrangler.toml`.
-
-Применить схему локально:
-
-```bash
-npm run db:local
-```
-
-Применить схему к production D1:
-
-```bash
 npm run db:remote
-```
-
-Если создаёшь новую базу, выполни SQL один раз. При дальнейших изменениях схемы используй версионируемые D1 migrations, а не повторное применение изменяющегося полного schema-файла поверх production.
-
-## 3. Секреты и переменные
-
-Скопируй пример для локальной разработки:
-
-```bash
-cp .dev.vars.example .dev.vars
-```
-
-Заполни значения в `.dev.vars`. Файл игнорируется Git.
-
-Для production задай секреты:
-
-```bash
-npx wrangler secret put BOT_TOKEN
-npx wrangler secret put ADMIN_ID
-npx wrangler secret put OPENAI_API_KEY
-npx wrangler secret put WEBHOOK_SECRET
-```
-
-`WEBHOOK_SECRET` — случайная строка из допустимых Telegram символов A-Z, a-z, 0-9, _ и - (например, `openssl rand -hex 32`). `ADMIN_ID` — числовой Telegram user ID владельца. Для OpenRouter укажи `OPENAI_BASE_URL=https://openrouter.ai/api` и подходящий `OPENAI_MODEL` в vars в Cloudflare/Wrangler. Для OpenAI используй `https://api.openai.com`.
-
-В `wrangler.toml` или Cloudflare Worker Variables установи:
-- `OPENAI_BASE_URL`
-- `OPENAI_MODEL`
-- `PUBLIC_URL` — публичный HTTPS URL Worker, например `https://telegram-chat-manager.<subdomain>.workers.dev`.
-- Опционально `LEADS_CHAT_ID`, если хочешь задать группу лидов через переменную окружения. Значение из меню /settings в D1 имеет приоритет.
-
-Не добавляй настоящие токены в `wrangler.toml`, `.dev.vars.example` или GitHub.
-
-## 4. Локальный запуск и деплой
-
-```bash
 npm run typecheck
-npm run dev
+npx wrangler deploy
 ```
 
-Для публикации:
+GitHub Actions workflow также выполняет typecheck, применяет schema.sql и деплоит Worker при push в main.
 
-```bash
-npm run deploy
+В `wrangler.toml` включён Cron Trigger `* * * * *`. После деплоя Cloudflare запускает scheduled handler каждую минуту. При первом запуске handler удалит webhook Telegram (если он был настроен), не удаляя ожидающие обновления, затем начнёт получать их через polling.
+
+## 4. Проверка
+
+Открой:
+
+```
+https://telegram-chat-manager-bot.grisenkoa074.workers.dev/health
 ```
 
-После деплоя установи webhook одним запросом:
+Ожидаемый ответ:
 
-```bash
-curl -X POST \
-  -H "Authorization: Bearer YOUR_WEBHOOK_SECRET" \
-  https://YOUR_WORKER_URL/setWebhook
+```json
+{"ok":true,"service":"telegram-chat-manager","mode":"scheduled-polling"}
 ```
 
-Ответ должен содержать `{"ok":true,...}`. Проверка доступности:
+Cron запускается не мгновенно после деплоя. Проверь Workers → Triggers → Cron Triggers и логи Worker после ближайшего минутного запуска.
 
-```bash
-curl https://YOUR_WORKER_URL/health
-```
+## 5. Использование
 
-Эндпоинт `/setWebhook` защищён заголовком Authorization. Сам webhook проверяет Telegram-заголовок `X-Telegram-Bot-Api-Secret-Token`.
+В личном чате с ботом отправь `/start` или `/settings`. Для бизнес-чатов подключи бота через Telegram Settings → Telegram Business → Chatbots.
 
-## 5. Автодеплой из GitHub
+## Эксплуатационные ограничения
 
-1. Открой Cloudflare Dashboard → **Workers & Pages** → **Create** → **Connect to Git** (или Workers Builds).
-2. Подключи GitHub и выбери `grisenkoa074-commits/telegram-chat-manager`, ветку `main`.
-3. Укажи корень проекта `/`.
-4. Build command: `npm install && npm run typecheck`.
-5. Deploy command: `npx wrangler deploy`.
-6. Добавь D1 binding с переменным именем **DB** и выбери созданную базу.
-7. Добавь секреты `BOT_TOKEN`, `ADMIN_ID`, `OPENAI_API_KEY`, `WEBHOOK_SECRET` в настройках Worker/Build environment. Добавь обычные переменные `OPENAI_BASE_URL`, `OPENAI_MODEL`, `PUBLIC_URL`.
-8. После первого успешного деплоя один раз вызови защищённый `/setWebhook`.
-
-После этого push в подключённую ветку будет запускать автоматическую сборку и деплой. Если Cloudflare Build environment не наследует Worker secrets, добавь секреты и в настройки окружения сборки согласно интерфейсу Cloudflare.
-
-## 6. Использование
-
-### В личном чате с ботом
-
-- `/start` или `/settings` — открыть панель.
-- Переключатель ИИ включает/выключает автоответы глобально.
-- Системный промпт задаёт роль и правила ответов.
-- Рабочие часы вводятся как `09:00-19:00`.
-- Часовой пояс — IANA, например `Europe/Berlin`.
-- Вне рабочего времени можно выбрать автоответ или работу ИИ.
-- Шаблон: нажми «Добавить шаблон», отправь `!оплата`, затем отправь текст или фото/документ с подписью.
-- Удаление шаблона: `/template_delete !оплата`.
-- ID группы менеджеров вводится в настройках. Бот должен быть добавлен в группу и иметь право отправлять сообщения.
-
-### В бизнес-чате с клиентом
-
-- `/stop_ai` — пауза ИИ для текущего чата.
-- `/start_ai` — возобновить ИИ.
-- `/lead` — вручную отправить карточку лида.
-- `!оплата` или `/info` — отправить сохранённый шаблон.
-- Обычный ответ владельца автоматически ставит ИИ на паузу.
-
-При автоматическом обнаружении готовности к заказу/контактов LLM возвращает JSON-поля `is_lead` и `lead_summary`, после чего карточка отправляется в группу лидов.
-
-## 7. Важные ограничения и эксплуатация
-
-- **Не запускай старый `python main.py` с тем же BOT_TOKEN одновременно с Worker.** Старый aiogram-код выполняет `delete_webhook` и включает polling, тем самым отключая webhook Worker. Python-реализация сохранена в репозитории, но это отдельный режим запуска.
-- Worker подтверждает webhook после синхронного сохранения входящего сообщения и постановки AI-задачи в `waitUntil()`. Дедупликация по `update_id` защищает от повторной обработки.
-- При сбое синхронной обработки запись дедупликации удаляется, чтобы Telegram мог повторить доставку. Ошибки фонового AI-ответа логируются и отправляются владельцу.
-- D1 хранит текст/подписи и file_id медиа. В текущем AI-контексте медиа передаётся как маркер `[медиа-сообщение]`; OCR/vision и скачивание файлов не включены.
-- Уведомления об удалении возможны только для сообщений, которые бот ранее сохранил. Telegram присылает список ID удалённых сообщений, а не исходный текст.
-- Удаление команды владельца зависит от Business Bot Rights и может завершиться ошибкой — тогда команда останется в чате, но шаблон всё равно будет отправлен.
-- Один экземпляр Worker обслуживает нескольких приглашённых пользователей. `ADMIN_ID` остаётся владельцем сервиса и единственным пользователем, который может приглашать и отзывать доступ. У каждого пользователя отдельные настройки и шаблоны; подключения, переписки, паузы ИИ и лиды связаны с его собственным Business connection.\n- Отзыв приглашения блокирует дальнейшую обработку Business updates этого пользователя. Уже сохранённые данные в D1 автоматически не удаляются; при необходимости их следует удалить отдельной процедурой.
-- Для production добавь rate limiting, мониторинг логов, D1 backups и версионируемые migrations. Не используй данные клиентов в системном промпте без учёта своей политики приватности.
-
-## Ссылки
-
-- [Telegram Bot API](https://core.telegram.org/bots/api)
-- [Telegram Business для ботов](https://core.telegram.org/bots/features#bots-for-business)
-- [grammY](https://grammy.dev/)
-- [grammY на Cloudflare Workers](https://grammy.dev/hosting/cloudflare-workers)
-- [Cloudflare D1](https://developers.cloudflare.com/d1/)
-- [Wrangler](https://developers.cloudflare.com/workers/wrangler/)
+- Не запускай старый Python polling bot одновременно с этим Worker: оба процесса будут конкурировать за `getUpdates`.
+- Cron polling даёт задержку до минуты и не заменяет непрерывный серверный long polling для сценариев с минимальной задержкой.
+- При обработке обновлений используется D1 таблица `webhook_updates` для дедупликации и восстановления offset.
+- Медиа в AI-контексте передаётся как маркер; OCR/vision и скачивание файлов не включены.
+- Для production добавь rate limiting, мониторинг логов, D1 backups и версионируемые migrations. Проведи отдельный аудит multi-tenant isolation перед использованием с реальными клиентскими данными.
