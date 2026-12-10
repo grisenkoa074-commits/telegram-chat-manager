@@ -40,7 +40,7 @@ async function verifyInitData(initData: string, botToken: string): Promise<Recor
     const key = await crypto.subtle.importKey("raw",keyBuffer,{name:"HMAC",hash:"SHA-256"},false,["sign"]);
     return new Uint8Array(await crypto.subtle.sign("HMAC",key,encoder.encode(data)));
   };
-  const secret = await hmac(encoder.encode(botToken),"WebAppData");
+  const secret = await hmac(encoder.encode("WebAppData"),botToken);
   const digest = await hmac(secret,pairs.join("\n"));
   const expected = [...digest].map(b=>b.toString(16).padStart(2,"0")).join("");
   if (expected.length!==hash.length) return null;
@@ -57,8 +57,7 @@ async function authorizedUser(request: Request, env: Env): Promise<number | null
   try {
     const user=JSON.parse(data.user) as {id?:number};
     if(!Number.isSafeInteger(user.id))return null;
-    const row=await env.DB.prepare("SELECT is_active FROM authorized_users WHERE telegram_user_id=?").bind(user.id).first<{is_active:number}>();
-    if(String(user.id)!==env.ADMIN_ID && (!row || row.is_active!==1))return null;
+    // Доступ к кошельку открыт всем пользователям бота; проверяем только подлинную подпись Telegram.
     return user.id as number;
   }catch{return null;}
 }
