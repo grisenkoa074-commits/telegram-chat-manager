@@ -124,6 +124,7 @@ async function cryptoPay<T>(env:Env,method:string,params:Record<string,unknown>)
   return d.result;
 }
 
+// The home screen includes live bot balances from Crypto Pay and Telegram Stars.
 export async function handleWalletAppRequest(request:Request,env:Env):Promise<Response>{
   const url=new URL(request.url);
   if(url.pathname==="/app"&&request.method==="GET")return new Response(html,{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store"}});
