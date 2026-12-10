@@ -1,0 +1,160 @@
+import type { Bot } from "grammy";
+import type { AppContext } from "../types";
+
+type ApiResult<T> = { ok: boolean; result?: T; error?: { name?: string; code?: number } };
+
+async function callCryptoPay<T>(ctx: AppContext, method: string, params: Record<string, unknown> = {}): Promise<T> {
+  const token = ctx.env.CRYPTO_PAY_TOKEN;
+  if (!token) throw new Error("Не настроен CRYPTO_PAY_TOKEN в Cloudflare.");
+  const response = await fetch(`https://pay.crypt.bot/api/${method}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Crypto-Pay-API-Token": token },
+    body: JSON.stringify(params)
+  });
+  const data = await response.json() as ApiResult<T>;
+  if (!response.ok || !data.ok || data.result === undefined) {
+    throw new Error(`Crypto Pay: ${data.error?.name ?? response.statusText}`);
+  }
+  return data.result;
+}
+
+function args(ctx: AppContext): string[] {
+  return (typeof ctx.match === "string" ? ctx.match : "").trim().split(/\\s+/).filter(Boolean);
+}
+function validAmount(s: string): boolean {
+  return /^\\d+(?:\\.\\d{1,8})?$/.test(s) && Number(s) > 0 && Number.isFinite(Number(s));
+}
+function asset(s: string): string | null {
+  const value = s.toUpperCase();
+  return ["USDT","TON","BTC","ETH","LTC","BNB","TRX","USDC"].includes(value) ? value : null;
+}
+function isAdmin(ctx: AppContext): boolean {
+  return Boolean(ctx.from && String(ctx.from.id) === ctx.env.ADMIN_ID);
+}
+
+export function registerWalletHandlers(bot: Bot): void {
+  bot.command("wallet", async raw => {
+    const ctx = raw as AppContext;
+    if (ctx.chat?.type !== "private" || !ctx.from) return;
+    const rows = await ctx.env.DB.prepare(
+      "SELECT asset, amount FROM wallet_balances WHERE user_id=? AND amount > 0 ORDER BY asset"
+    ).bind(ctx.from.id).all<{asset:string;amount:string}>();
+    const body = rows.results.length
+      ? rows.results.map(r => `• ${r.asset}: ${r.amount}`).join("\\n")
+      : "Баланс пока пуст.";
+    await ctx.reply(`👛 ТВОЙ БАЛАНС\\nTelegram ID: ${ctx.from.id}\\n\\n${body}\\n\\nПополнение: /deposit USDT 10`);
+  });
+
+  bot.command("deposit", async raw => {
+    const ctx = raw as AppContext;
+    if (ctx.chat?.type !== "private" || !ctx.from) {
+      await ctx.reply("Пополнение доступно в личном чате с ботом.");
+      return;
+    }
+    const [assetText="", amount="", ...description] = args(ctx);
+    const coin = asset(assetText);
+    if (!coin || !validAmount(amount)) {
+      await ctx.reply("Формат: /deposit USDT 10\\nДоступно: USDT, TON, BTC, ETH, LTC, BNB, TRX, USDC.");
+      return;
+    }
+    const payload = `deposit:${ctx.from.id}:${crypto.randomUUID()}`;
+    try {
+      const invoice = await callCryptoPay<{
+        invoice_id:number; pay_url:string; bot_invoice_url?:string; mini_app_invoice_url?:string;
+        asset?:string; amount?:string;
+      }>(ctx, "createInvoice", {
+        asset: coin, amount, description: description.join(" ").slice(0, 255) || "Пополнение внутреннего баланса",
+        payload, allow_comments: false, allow_anonymous: false
+      });
+      await ctx.env.DB.prepare(
+        "INSERT INTO crypto_deposits(invoice_id,user_id,asset,amount,payload,status) VALUES(?,?,?,?,?,'pending')"
+      ).bind(invoice.invoice_id, ctx.from.id, coin, amount, payload).run();
+      const link = invoice.bot_invoice_url || invoice.pay_url || invoice.mini_app_invoice_url;
+      if (!link) throw new Error("Провайдер не вернул ссылку на оплату.");
+      await ctx.reply(
+        `💳 СЧЁТ НА ПОПОЛНЕНИЕ\\nСумма: ${amount} ${coin}\\nПосле подтверждения платёж будет зачислен на твой внутренний баланс.\\n\\nОплатить: ${link}\\n\\nПроверить баланс: /wallet`,
+        { link_preview_options: { is_disabled: true } }
+      );
+    } catch (error) {
+      console.error("Deposit invoice error", error);
+      await ctx.reply(`Не удалось создать счёт: ${error instanceof Error ? error.message : "ошибка"}`);
+    }
+  });
+
+  bot.command("sendcheck", async raw => {
+    const ctx = raw as AppContext;
+    if (ctx.chat?.type !== "private" || !ctx.from) return;
+    const [assetText="", amount=""] = args(ctx);
+    const coin = asset(assetText);
+    if (!coin || !validAmount(amount)) {
+      await ctx.reply("Формат: /sendcheck USDT 10");
+      return;
+    }
+    const code = crypto.randomUUID().replace(/-/g, "");
+    const checkId = crypto.randomUUID();
+    await ctx.env.DB.batch([
+      ctx.env.DB.prepare("UPDATE wallet_balances SET amount=CAST(amount AS REAL)-CAST(? AS REAL), updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND asset=? AND CAST(amount AS REAL)>=CAST(? AS REAL)")
+        .bind(amount, ctx.from.id, coin, amount),
+      ctx.env.DB.prepare("INSERT INTO internal_checks(check_id,code,creator_id,asset,amount,status) SELECT ?,?,?,?,?,'active' WHERE changes()=1")
+        .bind(checkId, code, ctx.from.id, coin, amount),
+      ctx.env.DB.prepare("INSERT INTO wallet_ledger(user_id,asset,amount,entry_type,reference_id) SELECT ?,?,?, 'check_lock', ? WHERE EXISTS (SELECT 1 FROM internal_checks WHERE check_id=?)")
+        .bind(ctx.from.id, coin, `-${amount}`, checkId, checkId)
+    ]);
+    const check = await ctx.env.DB.prepare("SELECT check_id FROM internal_checks WHERE check_id=?").bind(checkId).first();
+    if (!check) {
+      await ctx.reply("Недостаточно средств на балансе. Проверь его командой /wallet.");
+      return;
+    }
+    await ctx.reply(`🎁 ЧЕК НА ПЕРЕВОД СОЗДАН\\nСумма: ${amount} ${coin}\\nКод получения: ${code}\\n\\nПолучатель должен отправить боту: /redeem ${code}`);
+  });
+
+  bot.command("redeem", async raw => {
+    const ctx = raw as AppContext;
+    if (ctx.chat?.type !== "private" || !ctx.from) return;
+    const code = args(ctx)[0] ?? "";
+    if (!/^[a-f0-9]{32}$/.test(code)) {
+      await ctx.reply("Формат: /redeem КОД_ЧЕКА");
+      return;
+    }
+    const checkId = crypto.randomUUID();
+    await ctx.env.DB.batch([
+      ctx.env.DB.prepare("UPDATE internal_checks SET status='redeemed',redeemed_by=?,redeemed_at=CURRENT_TIMESTAMP WHERE code=? AND status='active' AND creator_id<>?")
+        .bind(ctx.from.id, code, ctx.from.id),
+      ctx.env.DB.prepare("INSERT INTO wallet_balances(user_id,asset,amount) SELECT ?,asset,amount FROM internal_checks WHERE code=? AND status='redeemed' AND redeemed_by=? AND redeemed_at=CURRENT_TIMESTAMP ON CONFLICT(user_id,asset) DO UPDATE SET amount=CAST(wallet_balances.amount AS REAL)+CAST(excluded.amount AS REAL),updated_at=CURRENT_TIMESTAMP")
+        .bind(ctx.from.id, code, ctx.from.id),
+      ctx.env.DB.prepare("INSERT INTO wallet_ledger(user_id,asset,amount,entry_type,reference_id) SELECT ?,asset,amount,'check_redeem',check_id FROM internal_checks WHERE code=? AND status='redeemed' AND redeemed_by=? AND redeemed_at=CURRENT_TIMESTAMP")
+        .bind(ctx.from.id, code, ctx.from.id)
+    ]);
+    const redeemed = await ctx.env.DB.prepare("SELECT asset,amount FROM internal_checks WHERE code=? AND status='redeemed' AND redeemed_by=? AND redeemed_at=CURRENT_TIMESTAMP")
+      .bind(code, ctx.from.id).first<{asset:string;amount:string}>();
+    if (!redeemed) {
+      await ctx.reply("Чек не найден, уже использован или принадлежит тебе.");
+      return;
+    }
+    await ctx.reply(`✅ Чек получен: ${redeemed.amount} ${redeemed.asset}.\\nТекущий баланс: /wallet`);
+  });
+
+  bot.command("cancelcheck", async raw => {
+    const ctx = raw as AppContext;
+    if (ctx.chat?.type !== "private" || !ctx.from) return;
+    const code = args(ctx)[0] ?? "";
+    const check = await ctx.env.DB.prepare("SELECT check_id,asset,amount FROM internal_checks WHERE code=? AND creator_id=? AND status='active'")
+      .bind(code, ctx.from.id).first<{check_id:string;asset:string;amount:string}>();
+    if (!check) { await ctx.reply("Активный чек не найден."); return; }
+    await ctx.env.DB.batch([
+      ctx.env.DB.prepare("UPDATE internal_checks SET status='cancelled',redeemed_at=CURRENT_TIMESTAMP WHERE check_id=? AND status='active'").bind(check.check_id),
+      ctx.env.DB.prepare("INSERT INTO wallet_balances(user_id,asset,amount) VALUES(?,?,?) ON CONFLICT(user_id,asset) DO UPDATE SET amount=CAST(wallet_balances.amount AS REAL)+CAST(excluded.amount AS REAL),updated_at=CURRENT_TIMESTAMP")
+        .bind(ctx.from.id, check.asset, check.amount),
+      ctx.env.DB.prepare("INSERT INTO wallet_ledger(user_id,asset,amount,entry_type,reference_id) VALUES(?,?,?,'check_refund',?)")
+        .bind(ctx.from.id, check.asset, check.amount, check.check_id)
+    ]);
+    await ctx.reply("Чек отменён, средства возвращены на баланс.");
+  });
+
+  bot.command("walletusers", async raw => {
+    const ctx = raw as AppContext;
+    if (!isAdmin(ctx)) return;
+    const count = await ctx.env.DB.prepare("SELECT COUNT(*) AS count FROM wallet_balances").first<{count:number}>();
+    await ctx.reply(`Записей баланса: ${count?.count ?? 0}. Для проверки конкретного пользователя используй Telegram ID в базе D1.`);
+  });
+}
