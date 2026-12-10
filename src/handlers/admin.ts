@@ -1,21 +1,10 @@
 import { Bot, InlineKeyboard } from "grammy";
 import type { AppContext } from "../types";
+import { sendSectionPhoto, replyErrorPhoto } from "../services/media";
 import {
   deleteTemplate, getAdminState, getSettings, hasPremiumAccess, isAuthorizedUser,
   listTemplates, setAdminState, setSetting, upsertTemplate
 } from "../db/queries";
-
-const MENU_PHOTO = "https://placehold.co/720x420/172b4d/ffffff.png?text=MAIN+MENU";
-const SETTINGS_PHOTO = "https://placehold.co/720x420/172b4d/ffffff.png?text=SETTINGS";
-const ERROR_PHOTO = "https://placehold.co/720x420/4a2632/ffffff.png?text=ERROR";
-
-async function sendSection(ctx: AppContext, photo: string, caption: string, keyboard: InlineKeyboard): Promise<void> {
-  if (ctx.callbackQuery) {
-    try { await ctx.editMessageText("Раздел обновлён.", { reply_markup: { inline_keyboard: [] } }); }
-    catch (error) { console.warn("Could not replace previous menu message", error); }
-  }
-  await ctx.replyWithPhoto(photo, { caption, reply_markup: keyboard });
-}
 
 function isRoot(ctx: AppContext): boolean {
   return Boolean(ctx.from && String(ctx.from.id) === ctx.env.ADMIN_ID);
@@ -61,7 +50,8 @@ async function showHome(ctx: AppContext): Promise<void> {
     "",
     "Выбери нужный раздел ниже."
   ].join("\n");
-  if (ctx.callbackQuery) { try { await ctx.editMessageText("Раздел открыт.", { reply_markup: { inline_keyboard: [] } }); } catch {} }\n  await sendSectionPhoto(ctx, "menu", body, homeMenu());
+  if (ctx.callbackQuery) { try { await ctx.editMessageText("Раздел открыт.", { reply_markup: { inline_keyboard: [] } }); } catch {} }
+  await sendSectionPhoto(ctx, "menu", body, homeMenu());
 }
 
 async function showMenu(ctx: AppContext): Promise<void> {
@@ -102,7 +92,8 @@ async function showMenu(ctx: AppContext): Promise<void> {
     "/walletusers — число записей внутренних балансов"
   );
   const body = text.join("\n");
-  if (ctx.callbackQuery) { try { await ctx.editMessageText("Раздел открыт.", { reply_markup: { inline_keyboard: [] } }); } catch {} }\n  await sendSectionPhoto(ctx, "settings", body, settingsMenu());
+  if (ctx.callbackQuery) { try { await ctx.editMessageText("Раздел открыт.", { reply_markup: { inline_keyboard: [] } }); } catch {} }
+  await sendSectionPhoto(ctx, "settings", body, settingsMenu());
 }
 
 export function registerAdminHandlers(bot: Bot): void {
