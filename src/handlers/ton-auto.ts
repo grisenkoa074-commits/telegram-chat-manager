@@ -20,6 +20,8 @@ async function ensureTables(env: Env): Promise<void> {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS ton_auto_deposits (tx_hash TEXT PRIMARY KEY, lt TEXT NOT NULL, amount_nano TEXT NOT NULL, amount_ton TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'detected', transfer_id TEXT, order_id TEXT, sold_ton TEXT, received_usdt TEXT, error TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
   const tonColumns = await env.DB.prepare("PRAGMA table_info(ton_auto_deposits)").all<{name:string}>();
   if (!tonColumns.results.some(column => column.name === "sell_amount_ton")) await env.DB.prepare("ALTER TABLE ton_auto_deposits ADD COLUMN sell_amount_ton TEXT").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS wallet_balances (user_id INTEGER NOT NULL,asset TEXT NOT NULL,amount TEXT NOT NULL DEFAULT '0',updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(user_id,asset))").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS wallet_ledger (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,asset TEXT NOT NULL,amount TEXT NOT NULL,entry_type TEXT NOT NULL,reference_id TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(entry_type,reference_id,user_id))").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS wallet_withdrawals (withdrawal_id TEXT PRIMARY KEY,user_id INTEGER NOT NULL,asset TEXT NOT NULL,network TEXT NOT NULL,address TEXT NOT NULL,amount TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'queued',client_withdrawal_id TEXT NOT NULL UNIQUE,xrocket_withdrawal_id TEXT,tx_hash TEXT,error TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,completed_at TEXT)").run();
   await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_wallet_withdrawals_queue ON wallet_withdrawals(status,created_at)").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS exchange_orders (order_id TEXT PRIMARY KEY,payload TEXT NOT NULL UNIQUE,user_id INTEGER NOT NULL,asset TEXT NOT NULL,stars_amount INTEGER NOT NULL,destination TEXT NOT NULL,address TEXT,quoted_amount TEXT,quote_price TEXT,markup_pct TEXT,status TEXT NOT NULL DEFAULT 'pending_payment',telegram_payment_charge_id TEXT UNIQUE,payout_amount TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,paid_at TEXT,completed_at TEXT)").run();
@@ -401,6 +403,7 @@ async function processInternalExchangeOrders(env: Env, token: string): Promise<v
   for (const row of rows.results) {
     try {
       let stage = row.payout_status ?? "waiting_trading";
+      let payoutAmount = row.payout_amount;
       const clientOrderId = row.payout_client_id ?? safeId("exbuy-",row.order_id);
       if (!row.quoted_amount || !Number.isFinite(Number(row.quoted_amount)) || Number(row.quoted_amount) <= 0) {
         await env.DB.prepare("UPDATE exchange_orders SET payout_status='invalid_quote',payout_error='Некорректная котировка заявки.' WHERE order_id=? AND status='paid_waiting_conversion'").bind(row.order_id).run();
@@ -444,7 +447,7 @@ async function processInternalExchangeOrders(env: Env, token: string): Promise<v
         }
         if (!order) continue;
         const status = (order.status ?? "").toLowerCase();
-        if (["pending","sending","working","new","partially_filled"].includes(status)) {
+        if (["pending","sending","working"].includes(status)) {
           await env.DB.prepare("UPDATE exchange_orders SET payout_status='buy_pending',payout_error=NULL WHERE order_id=? AND payout_status IN ('buy_submitting','buy_pending')").bind(row.order_id).run();
           continue;
         }
@@ -455,13 +458,14 @@ async function processInternalExchangeOrders(env: Env, token: string): Promise<v
           await notifyAdmin(env,"⚠️ Не исполнена покупка "+row.asset+" по заявке "+row.order_id+". Проверь xRocket.");
           continue;
         }
+        payoutAmount = String(filled);
         await env.DB.prepare("UPDATE exchange_orders SET payout_status='ready_credit',payout_amount=?,payout_error=NULL WHERE order_id=? AND payout_status IN ('buy_submitting','buy_pending')")
-          .bind(String(filled),row.order_id).run();
+          .bind(payoutAmount,row.order_id).run();
         stage = "ready_credit";
       }
 
       if (stage === "ready_credit") {
-        const actualAmount = row.asset === "USDT" ? row.quoted_amount : row.payout_amount;
+        const actualAmount = row.asset === "USDT" ? row.quoted_amount : payoutAmount;
         if (!actualAmount || !Number.isFinite(Number(actualAmount)) || Number(actualAmount) <= 0) continue;
         const results = await env.DB.batch([
           env.DB.prepare("INSERT OR IGNORE INTO wallet_ledger(user_id,asset,amount,entry_type,reference_id) SELECT user_id,asset,?,'stars_exchange',order_id FROM exchange_orders WHERE order_id=? AND status='paid_waiting_conversion' AND payout_status='ready_credit'")
